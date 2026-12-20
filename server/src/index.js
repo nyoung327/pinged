@@ -2,7 +2,7 @@
 // Room = one live game (everyone's phone connects to it). Hub = the whole site's memory (players, games, bans, admin).
 import { DurableObject } from "cloudflare:workers";
 
-const BUILD = 2;
+const BUILD = 3;
 const DEFAULT_PASS = "67420";          // admin passcode until you change it in the admin panel
 const TOKEN_HOURS = 12;
 
@@ -265,7 +265,8 @@ export class Hub extends DurableObject {
   }
 
   /* ---- public ---- */
-  status() { const m = this.maint(), a = this.announce(); return { maint: !!m.on, maintMsg: m.msg || "", announce: a ? a.text : null, build: BUILD }; }
+  onlineNow() { return this.q("SELECT SUM(connected) AS n FROM rooms WHERE updated > ?", Date.now() - 15 * 60e3)[0].n || 0; }
+  status() { const m = this.maint(), a = this.announce(); return { maint: !!m.on, maintMsg: m.msg || "", announce: a ? a.text : null, build: BUILD, online: this.onlineNow(), mapKey: this.kvGet("mapKey", null) }; }
   feedback(b, ip) {
     const t = Date.now(), r = (this.fbRate.get(ip) || []).filter(x => t - x < 3600e3);
     if (r.length >= 6) return { error: "Too much feedback from you this hour. Try later." };
@@ -319,7 +320,8 @@ export class Hub extends DurableObject {
           avgDur: avg.d || 0, avgPlayers: avg.p || 0,
           top: this.q("SELECT id, name, games, wins, country FROM players ORDER BY games DESC, wins DESC LIMIT 5"),
           countries: this.q("SELECT country, COUNT(*) AS n FROM players WHERE country != '' GROUP BY country ORDER BY n DESC LIMIT 6"),
-          maint: this.maint(), announce: this.announce(), defaultPass: !this.kvGet("pass", null), build: BUILD
+          maint: this.maint(), announce: this.announce(), defaultPass: !this.kvGet("pass", null), build: BUILD,
+          mapKey: (k => k ? k.slice(0, 4) + "…" + k.slice(-4) : null)(this.kvGet("mapKey", null))
         };
       }
       case "live": return { rooms: liveRooms().sort((x, y) => (y.connected - x.connected) || (y.updated - x.updated)) };
@@ -381,6 +383,11 @@ export class Hub extends DurableObject {
         this.kvSet("pass", await sha(next));
         for (const r of this.q("SELECT k FROM kv WHERE k LIKE 'tok:%'")) if (r.k !== "tok:" + token) this.kvSet(r.k, null);
         this.log("passcode changed", "Other admin sessions signed out"); return { ok: true };
+      }
+      case "mapKey": {
+        const k = clean(b.key, 120);
+        if (k && !/^[A-Za-z0-9_.\-]{8,120}$/.test(k)) throw new Error("That doesn't look like a CARTO key. Paste just the key.");
+        this.kvSet("mapKey", k || null); this.log(k ? "map key saved" : "map key removed", k ? "CARTO tiles on" : "Back to OpenStreetMap"); return { ok: true };
       }
       case "feedbackList": return { items: this.q("SELECT * FROM feedback ORDER BY done, t DESC LIMIT 200"), open: this.one("SELECT COUNT(*) AS n FROM feedback WHERE done = 0").n };
       case "feedbackDone": { this.sql.exec("UPDATE feedback SET done = ? WHERE fid = ?", b.done ? 1 : 0, +b.fid); return { ok: true }; }

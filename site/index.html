@@ -91,7 +91,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
       </svg>
     </div>
     <div class="banner2" id="homeB" hidden></div>
-    <div class="title"><h1>PING<span>ED</span></h1><p>Real-life manhunt. Runners hide. Hunters chase. The map tells on you.</p></div>
+    <div class="title"><h1>PING<span>ED</span></h1><p>Real-life manhunt. Runners hide. Hunters chase. The map tells on you.</p><div class="live" id="liveC" hidden><span class="dot"></span><span></span></div></div>
     <div class="field"><label for="nm">Your name</label><input id="nm" class="inp" maxlength="16" autocomplete="nickname" placeholder="e.g. Nate"></div>
     <button class="btn pri" data-act="create">Create a game</button>
     <div class="row">
@@ -186,7 +186,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
 #gpsB{background:#3a1218;border:1px solid var(--hunt)}
 #warnB{background:var(--ping);color:#14120a;text-align:center;font-family:var(--disp);font-size:18px}
 .sheet{position:absolute;left:0;right:0;bottom:0;z-index:520;background:rgba(14,17,24,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);border-radius:22px 22px 0 0;max-height:52%;display:flex;flex-direction:column;transition:max-height .25s}
-.sheet.min{max-height:96px}
+.sheet.peek{max-height:150px}.sheet.full{max-height:86%}
 .grab{padding:8px 0 4px;display:flex;justify-content:center}
 .grab span{width:40px;height:5px;border-radius:9px;background:#3a4256}
 .sbody{overflow-y:auto;padding:4px 16px calc(var(--sb) + 14px);display:flex;flex-direction:column;gap:12px}
@@ -233,6 +233,25 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
 .mk.old{opacity:.6}
 .mk.caught .d{background:#666!important}
 .tr{width:8px;height:8px;border-radius:50%;transform:translate(-50%,-50%)}
+.dk .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.45)}
+.mk .hd{position:absolute;left:50%;top:50%;width:0;height:0;margin:-27px 0 0 -7px;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid currentColor;transform-origin:7px 27px;display:none}
+.mk.me.moving .hd{display:block}
+.mk.fresh::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:3px solid var(--run);animation:ripple 1.3s ease-out 3}
+@keyframes ripple{to{transform:scale(5);opacity:0}}
+.mk.tgt .d{box-shadow:0 0 0 4px var(--ping),0 0 0 7px rgba(0,0,0,.5)}
+.mk.hunter .d{border-radius:4px}
+.tchip{position:absolute;left:12px;z-index:505;background:rgba(14,17,24,.94);border:1px solid var(--ping);color:var(--ink);border-radius:12px;padding:6px 8px 6px 10px;font-weight:700;font-size:14px;display:none;align-items:center;gap:8px;max-width:calc(100% - 90px)}
+.tchip.on{display:flex}
+.tchip .arrow{color:var(--ping)}
+.arrow{width:22px;height:22px;display:inline-grid;place-items:center;transition:transform .3s;flex:none}
+.trow .dir{display:flex;align-items:center;gap:2px;color:var(--ping);font-weight:700;font-size:12px}
+.mvp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mvp div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+.mvp span{display:block;font-size:11px;color:var(--mute);font-weight:700}
+.mvp b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:2px 0}
+.mvp em{display:block;font-style:normal;font-size:12px;color:var(--ping);font-weight:600}
+.trow.tg{background:rgba(255,210,63,.06);border-radius:10px}
+.live{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;color:var(--mute);margin-top:8px}
 </style>
 <section id="game" class="scr">
   <div id="map"></div>
@@ -244,10 +263,12 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
     <button class="ibtn" data-act="center" aria-label="Center on me"><svg viewBox="0 0 24 24" fill="none" stroke="#eef1f7" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     <button class="ibtn" data-act="fit" aria-label="Show everyone"><svg viewBox="0 0 24 24" fill="none" stroke="#eef1f7" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button class="ibtn" data-act="layer" aria-label="Satellite view"><svg viewBox="0 0 24 24" fill="none" stroke="#eef1f7" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
+    <button class="ibtn" data-act="mute" id="muteB" aria-label="Sound on or off"></button>
     <button class="ibtn" data-act="pause" aria-label="Safety pause"><svg viewBox="0 0 24 24" fill="#eef1f7"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
   </div>
   <div class="banner" id="gpsB" style="top:calc(var(--st) + 92px);right:70px"></div>
   <div class="banner" id="warnB" style="top:calc(var(--st) + 92px);right:70px"></div>
+  <div class="tchip" id="tchip" style="top:calc(var(--st) + 150px)"></div>
   <div class="sheet" id="sheet"><div class="grab" data-act="sheet"><span></span></div><div class="sbody" id="sbody"></div></div>
   <div class="ov" id="ovHead"></div>
   <div class="ov" id="ovPause"></div>
@@ -290,7 +311,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
 {
 /* ---------- basics ---------- */
 const Q = new URLSearchParams(location.search), DEV = Q.has('dev');
-const BUILD = 2;
+const BUILD = 3;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const now = () => Date.now();
@@ -392,11 +413,18 @@ const view = () => me.role === 'hunter' ? 'hunter' : me.status === 'caught' ? 's
 /* ---------- audio + haptics ---------- */
 let AC = null;
 function audioOn() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume && AC.resume(); } catch (e) {} }
-function beep(f = 880, d = .12, type = 'sine', when = 0, vol = .2) { if (!AC) return; try { const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
+function beep(f = 880, d = .12, type = 'sine', when = 0, vol = .2) { if (!AC || S.muted) return; try { const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
   const t0 = AC.currentTime + when; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + d); o.connect(g); g.connect(AC.destination); o.start(t0); o.stop(t0 + d + .02); } catch (e) {} }
 const sfx = { ping() { beep(1320, .1); beep(1760, .18, 'sine', .12); }, warn() { beep(660, .08, 'square', 0, .08); beep(660, .08, 'square', .18, .08); },
   heart() { beep(70, .12, 'sine', 0, .5); beep(60, .14, 'sine', .16, .4); }, bad() { beep(220, .3, 'sawtooth', 0, .12); }, good() { beep(523, .1); beep(659, .1, 'sine', .1); beep(784, .2, 'sine', .2); } };
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+S.muted = store.get('muted', false);
+function muteIcon() { const b = $('#muteB'); if (!b) return; b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#eef1f7" stroke-width="2"><path d="M4 9v6h4l5 4V5L8 9Z" fill="#eef1f7"/>${S.muted ? '<path d="m16 9 5 6M21 9l-5 6"/>' : '<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>'}</svg>`; }
+S.sheet = 'half'; setTimeout(muteIcon, 0);
+{ let y0 = null; document.addEventListener('touchstart', e => { if (e.target.closest('#sheet .grab')) y0 = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchend', e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (Math.abs(dy) < 30) return;
+    const o = ['peek', 'half', 'full']; sheetTo(o[Math.max(0, Math.min(2, o.indexOf(S.sheet) + (dy < 0 ? 1 : -1)))]); }, { passive: true }); }
+function sheetTo(m) { S.sheet = m; const e = $('#sheet'); e.classList.toggle('peek', m === 'peek'); e.classList.toggle('full', m === 'full'); }
 
 /* ---------- UI helpers ---------- */
 function show(id) { if (id === 'over' || id === 'home') $('#toasts').innerHTML = ''; document.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.id === id)); S.scr = id;
@@ -458,7 +486,8 @@ function feedbackBox() {
   setTimeout(() => $('#fbT') && $('#fbT').focus(), 50);
 }
 async function loadStatus() {
-  try { const r = await fetch('/api/status', { cache: 'no-store' }); if (!r.ok) throw 0; const j = await r.json(); S.status = j;
+  try { const r = await fetch('/api/status', { cache: 'no-store' }); if (!r.ok) throw 0; const j = await r.json(); const keyChanged = (S.status && S.status.mapKey) !== j.mapKey; S.status = j; if (keyChanged) applyTiles();
+    const lc = $('#liveC'); lc.hidden = !(j.online > 0); lc.lastChild.textContent = j.online + (j.online === 1 ? ' person' : ' people') + ' playing right now';
     const b = $('#homeB'); const msg = j.maint ? (j.maintMsg || 'Pinged is getting an update. New games are paused for a few minutes.') : j.announce;
     b.textContent = msg || ''; b.hidden = !msg; b.classList.toggle('warn', !!j.maint);
   } catch (e) { const b = $('#homeB'); b.textContent = "Can't reach the Pinged server right now. Practice mode still works."; b.classList.add('warn'); b.hidden = false; }
@@ -528,7 +557,7 @@ function routeByState(first) {
   }
   if (c.state === 'live' || c.state === 'over') {
     if (me.g !== c.startAt) { me.g = c.startAt; me.status = 'active'; me.used = {}; me.dist = 0; me.startRole = me.role; me.caughtAt = null; me.caughtBy = null; me.infected = false;
-      S.lastK = -99; S.ghostK = S.decoyK = null; S.feed = []; S.pings = {}; S.warned = -1; pubMe(); if (!first) feed('Game started');  show('game'); }
+      S.lastK = -99; S.target = null; S.fitK = null; S.cdBeep = null; S.ghostK = S.decoyK = null; S.feed = []; S.pings = {}; S.warned = -1; pubMe(); if (!first) feed('Game started');  show('game'); }
     if (S.scr !== 'game' && S.scr !== 'over') show('game');
     wake();
   }
@@ -538,12 +567,13 @@ function routeByState(first) {
 function startGPS() {
   if (S.watch != null) return;
   if (!navigator.geolocation) { S.gpsErr = 9; return; }
-  S.watch = navigator.geolocation.watchPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false),
+  S.watch = navigator.geolocation.watchPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false, p.coords.heading, p.coords.speed),
     e => { S.gpsErr = e.code; dirty(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 25000 });
 }
-function onPos(lat, lng, acc, sim) {
+function onPos(lat, lng, acc, sim, hd, spd) {
   if (S.sim && !sim) return;
-  const prev = S.loc; S.loc = { lat, lng, acc, t: now() }; S.gpsErr = null;
+  const prev = S.loc; S.loc = { lat, lng, acc, t: now(), hd: hd == null || isNaN(hd) ? null : hd, spd: spd || 0 }; S.gpsErr = null;
+  if (sim && prev && S.walkTo) { S.loc.hd = bearing(prev, S.loc); S.loc.spd = 3.6; }
   if (prev && me.g && ph().p !== 'lobby' && (acc || 0) < 40) { const d = dist(prev, S.loc); if (d > 2 && d < 200) me.dist += d; }
   if (S.map && S.firstFix) { S.firstFix = false; syncMe(); centerMe(17); }
   syncMe();
@@ -556,69 +586,114 @@ async function wake() { try { if (!WL && navigator.wakeLock) { WL = await naviga
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (S.scr === 'game') wake(); if (S.code && !S.practice) pubMe(); } });
 
 /* ---------- maps ---------- */
-const TILES = { dark: ['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', '&copy; OpenStreetMap &copy; CARTO'],
-  sat: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Imagery &copy; Esri'] };
+// No API key needed: OpenStreetMap tiles (dark mode = colour filter). If the admin pastes a free CARTO key, CARTO's sharper styles are used instead.
+const OSM = ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'];
+const LAYERS = ['dark', 'street', 'sat'], LAYER_NAME = { dark: 'Night map', street: 'Street map', sat: 'Satellite' };
+function tileSpec(kind) {
+  const k = S.status && S.status.mapKey ? encodeURIComponent(S.status.mapKey) : '';
+  if (kind === 'sat') return { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: 'Imagery &copy; Esri', dk: false, nz: 19 };
+  if (k) return { url: `https://basemaps.cartocdn.com/rastertiles/${kind === 'dark' ? 'dark_all' : 'voyager'}/{z}/{x}/{y}.png?key=${k}`, attr: '&copy; OpenStreetMap &copy; CARTO', dk: false, nz: 20 };
+  return { url: OSM[0], attr: OSM[1], dk: kind === 'dark', nz: 19 };
+}
+function setTiles(map, layer, kind) {
+  const t = tileSpec(kind); map.getContainer().classList.toggle('dk', t.dk);
+  if (!layer) return L.tileLayer(t.url, { maxZoom: 20, maxNativeZoom: t.nz, attribution: t.attr, crossOrigin: false }).addTo(map);
+  layer.options.maxNativeZoom = t.nz; if (map.attributionControl) { map.attributionControl.removeAttribution(layer.options.attribution); map.attributionControl.addAttribution(t.attr); }
+  layer.options.attribution = t.attr; layer.setUrl(t.url); return layer;
+}
+function applyTiles() { if (S.map && S.tile) setTiles(S.map, S.tile, S.layer); if (S.lmap && S.ltile) setTiles(S.lmap, S.ltile, 'dark'); }
+S.layer = store.get('layer', 'dark'); if (!LAYERS.includes(S.layer)) S.layer = 'dark';
 function initMap() {
   if (S.map || typeof L === 'undefined') return;
   S.map = L.map('map', { zoomControl: false, attributionControl: true }).setView(S.loc ? [S.loc.lat, S.loc.lng] : [27.95, -82.46], S.loc ? 17 : 13);
+  S.map.attributionControl.setPrefix(false);
   if (S.loc) S.firstFix = false;
-  S.tile = L.tileLayer(TILES.dark[0], { maxZoom: 20, maxNativeZoom: 19, attribution: TILES.dark[1] }).addTo(S.map);
+  S.tile = setTiles(S.map, null, S.layer);
   S.map.on('click', e => { if (S.practice || DEV) { S.sim = true; if (!S.loc) S.loc = { lat: e.latlng.lat, lng: e.latlng.lng, acc: 5, t: now() }; S.walkTo = { lat: e.latlng.lat, lng: e.latlng.lng }; } });
+  S.map.on('dragstart zoomstart', e => { if (e.originalEvent || e.type === 'dragstart') S.touched = now(); });
   syncMap();
 }
 function initLmap() {
   if (S.lmap || typeof L === 'undefined' || !document.getElementById('lmap')) return;
   S.lmap = L.map('lmap', { zoomControl: false, attributionControl: false, dragging: true }).setView(S.loc ? [S.loc.lat, S.loc.lng] : [27.95, -82.46], 15);
-  L.tileLayer(TILES.dark[0], { maxZoom: 19 }).addTo(S.lmap);
+  S.ltile = setTiles(S.lmap, null, 'dark');
 }
-function divMk(cls, color, label, sub) {
-  return L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="mk ${cls}" style="color:${color}"><div class="d" style="background:${color}"></div>${label ? `<div class="lb">${esc(label)}${sub != null ? `<i>${esc(sub)}</i>` : ''}</div>` : ''}</div>` });
+function divMk(cls, color, label, sub, extra = '') {
+  return L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="mk ${cls}" style="color:${color}">${extra}<div class="d" style="background:${color}"></div>${label ? `<div class="lb">${esc(label)}${sub != null ? `<i>${esc(sub)}</i>` : ''}</div>` : ''}</div>` });
 }
 function upsert(key, make, update) { let m = S.mk[key]; if (!m) { m = S.mk[key] = make(); m.addTo(S.map); } else if (update) update(m); m._seen = true; return m; }
+function circlePts(c, r, n = 72) { const out = []; for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; out.push(move(c.lat, c.lng, Math.cos(a) * r, Math.sin(a) * r)); } return out; }
+function bearing(a, b) { const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r), x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r); return (Math.atan2(y, x) / r + 360) % 360; }
+const compass = d => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8];
+const ARROW = d => `<span class="arrow" style="transform:rotate(${Math.round(d)}deg)"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 19 20 12 16 5 20Z" fill="currentColor"/></svg></span>`;
 function syncMe() {
   if (!S.map || !S.loc) return; const col = view() === 'hunter' ? 'var(--hunt)' : view() === 'spec' ? '#888' : 'var(--run)';
   const ll = [S.loc.lat, S.loc.lng];
-  const sig = col; let m = S.mk.me;
-  if (!m || m._sig !== sig) { if (m) m.remove(); m = S.mk.me = L.marker(ll, { icon: divMk('me', col, 'You'), zIndexOffset: 1000, interactive: false }).addTo(S.map); m._sig = sig; }
+  let m = S.mk.me;
+  if (!m || m._sig !== col) { if (m) m.remove(); m = S.mk.me = L.marker(ll, { icon: divMk('me', col, 'You', null, '<i class="hd"></i>'), zIndexOffset: 1000, interactive: false }).addTo(S.map); m._sig = col; }
   m.setLatLng(ll); m._seen = true;
+  const el = m.getElement(), mk = el && el.querySelector('.mk');
+  if (mk) { const mv = S.loc.hd != null && (S.loc.spd || 0) > .6; mk.classList.toggle('moving', mv); if (mv) mk.querySelector('.hd').style.transform = `rotate(${S.loc.hd}deg)`; }
+  const acc = Math.min(S.loc.acc || 0, 150);
+  if (acc > 12 && !S.sim) { if (!S.mk.acc) S.mk.acc = L.circle(ll, { radius: acc, color: '#8fb4ff', weight: 1, opacity: .4, fillOpacity: .07, interactive: false }).addTo(S.map); else { S.mk.acc.setLatLng(ll); S.mk.acc.setRadius(acc); } S.mk.acc._seen = true; }
+  else if (S.mk.acc) { S.mk.acc.remove(); delete S.mk.acc; }
 }
 function syncMap() {
   if (!S.map) return; const c = cfg(), v = view(), P = ph();
   for (const k in S.mk) S.mk[k]._seen = false;
   syncMe();
-  if (c.zone) upsert('zone', () => L.circle([c.zone.lat, c.zone.lng], { radius: c.zone.r, color: '#ffd23f', weight: 2, dashArray: '8 8', fill: true, fillOpacity: .03, interactive: false }),
-    m => { m.setLatLng([c.zone.lat, c.zone.lng]); m.setRadius(c.zone.r); });
+  if (c.zone) {
+    const sig = c.zone.lat + ',' + c.zone.lng + ',' + c.zone.r;
+    upsert('mask', () => { const m = L.polygon([[[89, -360], [89, 360], [-89, 360], [-89, -360]], circlePts(c.zone, c.zone.r)], { stroke: false, fillColor: '#000', fillOpacity: .38, interactive: false }); m._sig = sig; return m; },
+      m => { if (m._sig !== sig) { m.setLatLngs([[[89, -360], [89, 360], [-89, 360], [-89, -360]], circlePts(c.zone, c.zone.r)]); m._sig = sig; } });
+    upsert('zone', () => L.circle([c.zone.lat, c.zone.lng], { radius: c.zone.r, color: '#ffd23f', weight: 2, dashArray: '8 8', fill: false, interactive: false }),
+      m => { m.setLatLng([c.zone.lat, c.zone.lng]); m.setRadius(c.zone.r); });
+  }
   if (P.p !== 'lobby') {
     for (const p of players()) {
       if (p.id === me.id) continue;
       // hunters' live positions: visible to hunters & spectators only
       if (p.role === 'hunter' && v !== 'runner') { const l = S.locs[p.id];
         if (l && l.g === c.startAt && now() - l.t < 60000) { const key = 'h:' + p.id, ll = [l.lat, l.lng];
-          upsert(key, () => { const m = L.marker(ll, { icon: divMk('', 'var(--hunt)', p.name), interactive: false }); m._n = p.name; return m; }, m => m.setLatLng(ll)); } }
+          upsert(key, () => L.marker(ll, { icon: divMk('hunter', 'var(--hunt)', p.name), interactive: false }), m => m.setLatLng(ll)); } }
       // runner pings: hunters & spectators see all; runners see teammates
       if (p.startRole === 'runner' || p.role === 'runner') {
         const arr = (S.pings[p.id] || []).filter(x => !x.ghost && !x.nofix && x.lat != null); if (!arr.length) continue;
         if (p.role === 'hunter') continue; // infected: now a hunter
-        const last = arr[arr.length - 1], ll = [last.lat, last.lng], caught = p.status === 'caught';
-        const key = 'p:' + p.id, col = caught ? '#777' : 'var(--run)';
-        const m = upsert(key, () => { const m = L.marker(ll, { icon: divMk('ping' + (caught ? ' caught' : ''), col, p.name, ago(last.t)) }); m._t = last.t; m._c = caught; return m; },
-          m => { if (m._t !== last.t || m._c !== caught) { m.setLatLng(ll); m.setIcon(divMk('ping' + (caught ? ' caught' : ''), col, p.name, ago(last.t))); m._t = last.t; m._c = caught; }
+        const last = arr[arr.length - 1], ll = [last.lat, last.lng], caught = p.status === 'caught', age = now() - last.t;
+        const key = 'p:' + p.id, col = caught ? '#777' : 'var(--run)', cls = () => 'ping' + (caught ? ' caught' : '') + (now() - last.t < 10000 ? ' fresh' : '') + (S.target === p.id ? ' tgt' : '');
+        const m = upsert(key, () => { const m = L.marker(ll, { icon: divMk(cls(), col, p.name, ago(last.t)) }); m._t = last.t; m._c = caught; m._g = S.target; return m; },
+          m => { if (m._t !== last.t || m._c !== caught || m._g !== S.target) { m.setLatLng(ll); m.setIcon(divMk(cls(), col, p.name, ago(last.t))); m._t = last.t; m._c = caught; m._g = S.target; }
             else { const el = m.getElement(); const i = el && el.querySelector('.lb i'); if (i) i.textContent = ago(last.t); } });
-        m.on && !m._b && (m._b = 1, m.on('click', () => focusPlayer(p.id)));
+        const el = m.getElement(); if (el) el.style.opacity = caught ? .7 : age > 1.5 * (c.ping || 120000) ? .55 : 1;
+        if (!m._b) { m._b = 1; m.on('click', () => { if (view() !== 'runner') setTarget(S.target === p.id ? null : p.id); else focusPlayer(p.id); }); }
         if (last.r) upsert('f:' + p.id, () => L.circle(ll, { radius: last.r, color: '#3ad1ff', weight: 1, fillOpacity: .12, interactive: false }), m => { m.setLatLng(ll); m.setRadius(last.r); });
         if (arr.length > 1) { const pts = arr.map(x => [x.lat, x.lng]);
           upsert('t:' + p.id, () => L.polyline(pts, { color: '#3ad1ff', weight: 2, opacity: .45, dashArray: '4 6', interactive: false }), m => m.setLatLngs(pts));
           arr.slice(0, -1).forEach((x, i) => upsert('td:' + p.id + ':' + x.t, () => L.circleMarker([x.lat, x.lng], { radius: 4, color: '#3ad1ff', weight: 0, fillOpacity: .25 + .1 * i, interactive: false }))); }
       }
     }
+    // hunter's chosen target: dashed line from you to their last ping
+    const tl = S.target && lastPing(S.target);
+    if (tl && S.loc && v !== 'runner') { const pts = [[S.loc.lat, S.loc.lng], [tl.lat, tl.lng]];
+      upsert('line', () => L.polyline(pts, { color: '#ffd23f', weight: 3, opacity: .85, dashArray: '2 8', lineCap: 'round', interactive: false }), m => m.setLatLngs(pts)); }
   }
   for (const k in S.mk) if (!S.mk[k]._seen) { S.mk[k].remove(); delete S.mk[k]; }
+  targetChip();
+}
+function lastPing(id) { const a = (S.pings[id] || []).filter(x => x.lat != null && !x.ghost); return a[a.length - 1]; }
+function setTarget(id) { S.target = id; if (id) { const p = S.P[id]; toast(p ? 'Tracking ' + p.name : 'Tracking'); focusPlayer(id); } syncMap(); dirty(); }
+function targetChip() {
+  const ch = $('#tchip'); if (!ch) return; const p = S.target && S.P[S.target], l = S.target && lastPing(S.target);
+  if (!p || !l || !S.loc || view() === 'runner' || p.status === 'caught' || p.role === 'hunter') { ch.classList.remove('on'); if (S.target && p && (p.status === 'caught' || p.role === 'hunter')) S.target = null; return; }
+  const d = dist(S.loc, l), b = bearing(S.loc, l);
+  ch.innerHTML = `${ARROW(b)}<span>${esc(p.name)} · ${fmtD(d)} ${compass(b)}</span><button data-act="untarget" aria-label="Stop tracking" style="padding:0 2px;font-size:18px;line-height:1">×</button>`; ch.classList.add('on');
 }
 function sheetH() { const e = $('#sheet'); return e ? e.offsetHeight : 0; }
 function centerMe(z) { if (!S.map || !S.loc) return; S.map.setView([S.loc.lat, S.loc.lng], z || Math.max(17, S.map.getZoom()), { animate: false }); S.map.panBy([0, (sheetH() - 90) / 2], { animate: false }); }
 function fitAll() { if (!S.map) return; const pts = Object.values(S.mk).filter(m => m.getLatLng).map(m => m.getLatLng()); if (pts.length < 2) return centerMe();
   S.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 120], paddingBottomRight: [80, sheetH() + 30], maxZoom: 18 }); }
-function focusPlayer(id) { const a = (S.pings[id] || []).filter(x => x.lat != null); const l = a[a.length - 1]; if (l && S.map) S.map.setView([l.lat, l.lng], Math.max(S.map.getZoom(), 17)); }
+function focusPlayer(id) { const a = (S.pings[id] || []).filter(x => x.lat != null); const l = a[a.length - 1]; if (l && S.map) { S.map.setView([l.lat, l.lng], Math.max(S.map.getZoom(), 17), { animate: false }); S.map.panBy([0, (sheetH() - 90) / 2], { animate: false }); } }
 
 /* ---------- lobby render ---------- */
 const OPT = {
@@ -693,8 +768,9 @@ function renderSheet() {
     h += `<div class="sec">${v === 'runner' ? 'Your team' : 'Runners'}</div><div class="tlist">` + runners.map(p => {
       const a = S.pings[p.id] || [], l = a[a.length - 1], caught = p.status === 'caught' || p.role === 'hunter';
       const st = caught ? (p.infected ? 'Infected' : 'Caught') + (p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : '') : !l ? 'No ping yet' : l.ghost ? `Ghosted · <span data-ago="${l.t}">${ago(l.t)}</span>` : l.nofix ? 'No GPS signal' : `Pinged <span data-ago="${l.t}">${ago(l.t)}</span>` + (S.loc && l.lat != null ? ` · <span data-dist="${l.lat},${l.lng}">${fmtD(dist(S.loc, l))}</span>` : '') + (l.r ? ` · ±${l.r} m` : '');
-      return `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n" data-act="focus" data-id="${esc(p.id)}"><b>${esc(p.name)}${online(p) ? '' : ' <span class="pill dead">offline</span>'}</b><span>${st}</span></div>
-        ${v === 'hunter' && !caught && P.p === 'hunt' ? `<button class="btn sm hunt" data-act="tag" data-id="${esc(p.id)}">Tag</button>` : caught ? '<span class="pill dead">out</span>' : ''}</div>`; }).join('') + '</div>';
+      const showDir = v !== 'runner' && !caught && l && l.lat != null && !l.ghost && S.loc, br = showDir ? bearing(S.loc, l) : 0;
+      return `<div class="trow ${S.target === p.id ? 'tg' : ''}"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n" data-act="focus" data-id="${esc(p.id)}"><b>${esc(p.name)}${online(p) ? '' : ' <span class="pill dead">offline</span>'}</b><span>${st}</span></div>
+        ${showDir ? `<span class="dir" data-dir="${l.lat},${l.lng}">${ARROW(br)}<b>${compass(br)}</b></span>` : ''}${v === 'hunter' && !caught && P.p === 'hunt' ? `<button class="btn sm hunt" data-act="tag" data-id="${esc(p.id)}">Tag</button>` : caught ? '<span class="pill dead">out</span>' : ''}</div>`; }).join('') + '</div>';
   }
   if (hunters.length && v !== 'runner') h += `<div class="sec">Hunters</div><div class="tlist">` + hunters.map(p => `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}</b><span>${p.infected ? 'Infected runner' : 'Hunter'}${online(p) ? '' : ' · offline'}</span></div></div>`).join('') + '</div>';
   if (S.feed.length) h += `<div class="sec">Feed</div><div class="feed">` + S.feed.slice(0, 12).map(f => `<div><time>${fmt(Math.max(0, f.t))}</time>${f.html}</div>`).join('') + '</div>';
@@ -715,6 +791,7 @@ function tickUI() {
   $('#ringC').setAttribute('stroke-dashoffset', String(C * (1 - frac))); $('#ringC').setAttribute('stroke', P.p === 'hunt' && P.next < 10000 ? '#ff3b55' : '#ffd23f');
   $('#ringV').innerHTML = `${txt}<small>${P.p === 'head' ? '1ST PING' : 'PING IN'}</small>`;
   document.querySelectorAll('[data-ago]').forEach(e => e.textContent = ago(+e.dataset.ago));
+  if (S.loc) document.querySelectorAll('[data-dir]').forEach(e => { const [la, ln] = e.dataset.dir.split(','), br = bearing(S.loc, { lat: +la, lng: +ln }); const a = e.querySelector('.arrow'); if (a) a.style.transform = `rotate(${Math.round(br)}deg)`; const t = e.querySelector('b'); if (t) t.textContent = compass(br); });
   if (S.loc) document.querySelectorAll('[data-dist]').forEach(e => { const [la, ln] = e.dataset.dist.split(','); e.textContent = fmtD(dist(S.loc, { lat: +la, lng: +ln })); });
   const mp = $('#myPing'), lm = (S.pings[me.id] || []).slice(-1)[0]; if (mp && lm) mp.textContent = lm.ghost ? 'Last ping was ghosted' : 'You were last pinged ' + ago(lm.t);
   // gps banner
@@ -747,6 +824,8 @@ setInterval(() => {
     if (P.p === 'over') { S.phase = 'over'; if (was && was !== 'over') endGame(P); else if (!was) endGame(P); }
   }
   if (c.pausedAt) { tickUI(); return; }
+  if (P.p === 'count') { const sec = Math.ceil(P.left / 1000); if (sec !== S.cdBeep && sec <= 5) { S.cdBeep = sec; beep(sec <= 1 ? 1046 : 784, .12, 'square', 0, .1); buzz(40); } }
+  if (P.p === 'hunt' && v !== 'runner' && P.k !== S.fitK) { const first = S.fitK == null; S.fitK = P.k; if (!first && now() - (S.touched || 0) > 20000 && !S.target) setTimeout(fitAll, 2500); }
   if (P.p === 'hunt' && v === 'runner') {
     if (P.k > S.lastK) { S.lastK = P.k; doPing('scheduled', P.k); }
     if (P.next <= 10000 && S.warned !== P.k) { S.warned = P.k; const b = $('#warnB'); b.textContent = 'Ping in 10 seconds'; b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 4000); sfx.warn(); buzz([80, 60, 80]); }
@@ -783,6 +862,14 @@ function getCaught(by) {
   pubMe(); S.bus.pub('ev', { type: 'caught', id: me.id, by: by || null, g: cfg().startAt });
   S.P[me.id] = { ...me }; dirty();
 }
+function mvps(ps, c) {
+  const rn = ps.filter(p => p.startRole === 'runner'), hn = ps.filter(p => p.role === 'hunter');
+  const surv = rn.map(p => ({ p, t: (p.status === 'caught' || p.infected) ? (p.caughtAt || 0) - c.head : Infinity })).sort((a, b) => b.t - a.t)[0];
+  const tags = hn.map(p => ({ p, n: ps.filter(x => x.caughtBy === p.id).length })).sort((a, b) => b.n - a.n)[0];
+  const far = ps.slice().sort((a, b) => (b.dist || 0) - (a.dist || 0))[0];
+  const cell = (lbl, p, sub) => `<div><span>${lbl}</span><b>${p ? esc(p.name) : '—'}</b><em>${sub}</em></div>`;
+  return `<div class="mvp">${cell('Hardest to catch', surv && surv.p, surv ? (surv.t === Infinity ? 'never caught' : 'lasted ' + fmt(Math.max(0, surv.t))) : '')}${cell('Top hunter', tags && tags.n ? tags.p : null, tags && tags.n ? tags.n + ' tag' + (tags.n === 1 ? '' : 's') : 'no tags')}${cell('Most ground', far && far.dist ? far : null, far ? fmtD(far.dist || 0) : '')}</div>`;
+}
 function endGame(P) {
   const c = cfg(), win = P.winner || c.winner || 'runners', ps = players(); WL && WL.release && WL.release().catch(() => {}); WL = null;
   const iWon = win !== 'admin' && ((win === 'runners' && me.startRole === 'runner' && me.status === 'active' && me.role === 'runner') || (win === 'hunters' && (me.role === 'hunter')));
@@ -792,6 +879,7 @@ function endGame(P) {
     const out = p.startRole === 'runner' ? ((p.status === 'caught' || p.infected) ? `${p.infected ? 'Infected' : 'Caught'} at ${fmt(Math.max(0, (p.caughtAt || 0) - c.head))}${p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : ''}` : 'Survived') : 'Hunter';
     return `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}${p.id === me.id ? ' (you)' : ''}</b><span>${out} · ${fmtD(p.dist || 0)} moved</span></div><span class="pill ${p.startRole === 'runner' ? 'run' : 'hunt'}">${p.startRole === 'runner' ? 'Runner' : 'Hunter'}</span></div>`; }).join('');
   $('#overIn').innerHTML = `<div class="win ${win}"><h2>${win === 'runners' ? 'RUNNERS WIN' : win === 'admin' ? 'GAME ENDED' : 'HUNTERS WIN'}</h2><p>${win === 'admin' ? 'An admin ended this game.' : iWon ? 'You won.' : 'Better luck next round.'}</p></div>
+    ${mvps(ps, c)}
     <div class="stats"><div><b>${fmt(Math.max(0, Math.min(P.t, c.head + c.dur) - c.head))}</b><span>hunt time</span></div><div><b>${caught}/${total}</b><span>runners caught</span></div><div><b>${fmtD(me.dist)}</b><span>you moved</span></div></div>
     <div class="card"><div class="tlist">${rows}</div></div>
     ${S.practice ? '<button class="btn pri" data-act="practice">Play again</button>' : isHost() ? '<button class="btn pri" data-act="relobby">Back to lobby</button>' : '<div class="note">Waiting for the host to start a new round…</div>'}
@@ -847,9 +935,11 @@ document.addEventListener('click', e => {
   if (a === 'resume' && c.pausedAt) { setCfg({ pauseTotal: (c.pauseTotal || 0) + (now() - c.pausedAt), pausedAt: null }); S.bus.pub('ev', { type: 'resume', by: me.id, g: c.startAt }); }
   if (a === 'center' && S.map) { if (S.loc) centerMe(); else toast('No GPS fix yet'); }
   if (a === 'fit') fitAll();
-  if (a === 'layer' && S.map) { S.sat = !S.sat; S.tile.setUrl(TILES[S.sat ? 'sat' : 'dark'][0]); S.tile.options.attribution = TILES[S.sat ? 'sat' : 'dark'][1]; toast(S.sat ? 'Satellite view' : 'Map view'); }
-  if (a === 'focus') focusPlayer(b.dataset.id);
-  if (a === 'sheet') $('#sheet').classList.toggle('min');
+  if (a === 'layer' && S.map) { S.layer = LAYERS[(LAYERS.indexOf(S.layer) + 1) % LAYERS.length]; store.set('layer', S.layer); setTiles(S.map, S.tile, S.layer); toast(LAYER_NAME[S.layer]); }
+  if (a === 'untarget') setTarget(null);
+  if (a === 'mute') { S.muted = !S.muted; store.set('muted', S.muted); muteIcon(); toast(S.muted ? 'Sounds off' : 'Sounds on'); if (!S.muted) sfx.ping(); }
+  if (a === 'focus') { if (view() !== 'runner') setTarget(S.target === b.dataset.id ? null : b.dataset.id); else focusPlayer(b.dataset.id); }
+  if (a === 'sheet') sheetTo(S.sheet === 'half' ? 'full' : S.sheet === 'full' ? 'peek' : 'half');
 });
 async function shareCode() {
   const url = location.origin + location.pathname + '#' + S.code;

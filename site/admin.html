@@ -310,6 +310,12 @@ VIEWS.controls = async () => {
       <div class="field"><textarea class="inp" id="an" maxlength="300" placeholder="e.g. New mode dropped: Infection!"></textarea></div>
       <div class="field"><label class="lbl" for="ah">Show for</label><select class="inp" id="ah"><option value="2">2 hours</option><option value="24" selected>1 day</option><option value="72">3 days</option><option value="168">1 week</option></select></div>
       <div class="tools"><button class="btn pri" data-announce>Post</button>${a ? '<button class="btn" data-unannounce>Take it down</button>' : ''}</div></div>
+    <div class="card"><h3>Map tiles <span class="pill ${o.mapKey ? 'ok' : ''}">${o.mapKey ? 'CARTO' : 'OpenStreetMap'}</span></h3>
+      <p class="mute" style="font-size:13px;margin:0 0 10px">The map works with no key (free OpenStreetMap tiles). For CARTO's sharper night map, get a free key and paste it here:</p>
+      <ol class="mute" style="font-size:13px;margin:0 0 10px;padding-left:18px"><li>Open <a href="https://carto.com/basemaps/apikey/" target="_blank" rel="noopener">carto.com/basemaps/apikey</a></li><li>Type your email and send. No account needed.</li><li>Copy the key from the email and paste it below.</li></ol>
+      ${o.mapKey ? `<p style="font-size:13px;margin:0 0 10px">Key saved: <b>${esc(o.mapKey)}</b></p>` : ''}
+      <div class="filter" style="margin:0"><input class="inp" id="mk" placeholder="Paste CARTO key" autocomplete="off" aria-label="CARTO key"><button class="btn pri" data-mapkey>Save</button></div>
+      ${o.mapKey ? '<button class="btn sm" data-mapkey-off style="margin-top:8px">Remove key</button>' : ''}</div>
     <div class="card"><h3>Passcode</h3><p class="mute" style="font-size:13px;margin:0 0 10px">${o.defaultPass ? 'Still the starting passcode (67420).' : 'Custom passcode set.'} Changing it signs out every other admin session. If you set an ADMIN_KEY secret in Cloudflare, that always works too.</p>
       <div class="filter" style="margin:0"><input class="inp" id="np" type="password" autocomplete="new-password" placeholder="New passcode" aria-label="New passcode"><button class="btn pri" data-pass>Change</button></div></div>
     <div class="card"><h3>Session</h3><dl class="kv"><dt>Server build</dt><dd>${o.build}</dd><dt>Hidden door</dt><dd>Tap the red dot in the middle of the home-screen radar 5 times fast</dd><dt>Direct link</dt><dd>${esc(location.origin)}/admin</dd></dl>
@@ -353,6 +359,8 @@ document.addEventListener('click', async e => {
   if ('announce' in d) { const text = $('#an').value.trim(); if (!text) return toast('Write the announcement first'); return run(async () => { await api('announce', { text, hours: +$('#ah').value }); go('controls', true); }, 'Posted'); }
   if ('unannounce' in d) return run(async () => { await api('announce', { text: '' }); go('controls', true); }, 'Taken down');
   if ('pass' in d) { const next = $('#np').value.trim(); if (next.length < 4) return toast('At least 4 characters'); if (await sure('Change the passcode? Write it down first.')) run(async () => { await api('pass', { next }); $('#np').value = ''; go('controls', true); }, 'Passcode changed'); return; }
+  if ('mapkey' in d) { const key = $('#mk').value.trim(); if (!key) return toast('Paste the key first'); return run(async () => { await api('mapKey', { key }); go('controls', true); }, 'Map key saved. Phones pick it up next time they open the app.'); }
+  if ('mapkeyOff' in d) return run(async () => { await api('mapKey', { key: '' }); go('controls', true); }, 'Back to OpenStreetMap');
   if ('logout' in d) { try { await api('logout'); } catch (x) {} lockUp('Signed out.'); }
 });
 
