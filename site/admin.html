@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0c10">
+<meta name="robots" content="noindex,nofollow">
+<title>Pinged control room</title>
+<meta name="claude:search" content="The private admin panel for the Pinged manhunt game. Shows live games, players, results, feedback and site stats, and has tools to kick, ban, rename, message players, end games and pause the site for updates. Dark control-room look matching the game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--disp:"Chakra Petch",Inter,system-ui,sans-serif;--bg:#0a0c10;--panel:#141821;--panel2:#1c2230;--line:#2a3142;--ink:#eef1f7;--mute:#8d96a8;--run:#3ad1ff;--hunt:#ff3b55;--ping:#ffd23f;--ok:#4ade80;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+a{color:inherit}.btn{text-decoration:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;font-weight:700;background:var(--panel2);border:1px solid var(--line)}
+.btn.pri{background:var(--ping);color:#14120a;border-color:var(--ping)}
+.btn.red{background:var(--hunt);border-color:var(--hunt);color:#fff}
+.btn.sm{min-height:36px;padding:0 12px;font-size:13px;border-radius:10px}
+.btn:disabled{opacity:.4}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--ping);outline-offset:2px}
+.inp{height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px;width:100%;font-size:16px}
+textarea.inp{height:90px;padding:10px 14px;resize:vertical}
+select.inp{appearance:none}
+.mute{color:var(--mute)}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700;background:var(--panel2);white-space:nowrap}
+.pill.run{background:rgba(58,209,255,.15);color:var(--run)}.pill.hunt{background:rgba(255,59,85,.15);color:var(--hunt)}
+.pill.ok{background:rgba(74,222,128,.15);color:var(--ok)}.pill.warn{background:rgba(255,210,63,.15);color:var(--ping)}.pill.dead{color:var(--mute)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}.dot.off{background:#4b5161}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#lock{min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 70% at 50% 20%,#1a1420 0%,var(--bg) 60%)}
+#lock .box{width:100%;max-width:360px;display:flex;flex-direction:column;gap:14px;text-align:center}
+#lock h1{font-size:40px;letter-spacing:.03em}#lock h1 span{color:var(--hunt)}
+#lock .ring{width:120px;height:120px;margin:0 auto;border-radius:50%;border:2px solid #3a2230;display:grid;place-items:center;position:relative}
+#lock .ring::before{content:"";position:absolute;inset:18px;border-radius:50%;border:2px solid #4a2633}
+#lock .ring i{width:16px;height:16px;border-radius:50%;background:var(--hunt);box-shadow:0 0 0 8px rgba(255,59,85,.15)}
+#lock .inp{text-align:center;letter-spacing:.3em;font-family:var(--disp);font-size:22px}
+#err{color:var(--hunt);min-height:20px;font-size:14px}
+</style>
+<section id="lock">
+  <form class="box" id="lockF">
+    <div class="ring" aria-hidden="true"><i></i></div>
+    <h1>CONTROL <span>ROOM</span></h1>
+    <p class="mute" style="margin:0">Pinged admin. Enter the passcode.</p>
+    <input id="code" class="inp" type="password" inputmode="text" autocomplete="current-password" placeholder="••••••" aria-label="Passcode">
+    <button class="btn pri" type="submit">Enter</button>
+    <div id="err" role="alert"></div>
+    <a href="/" class="mute" style="font-size:14px">← Back to the game</a>
+  </form>
+</section>
+
+<style>
+#app{min-height:100dvh}
+.bar{position:sticky;top:0;z-index:10;background:rgba(10,12,16,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:calc(var(--st) + 10px) 16px 0}
+.bar .row1{display:flex;align-items:center;gap:10px;max-width:1100px;margin:0 auto}
+.bar h2{font-size:20px;flex:1}.bar h2 span{color:var(--hunt)}
+.tabs{display:flex;gap:4px;overflow-x:auto;max-width:1100px;margin:8px auto 0;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;padding:10px 12px;font-weight:600;color:var(--mute);border-bottom:2px solid transparent;font-size:14px;min-height:44px}
+.tabs button.on{color:var(--ink);border-color:var(--ping)}
+.tabs .badge{background:var(--hunt);color:#fff;border-radius:99px;font-size:11px;padding:1px 6px;margin-left:4px}
+main{max-width:1100px;margin:0 auto;padding:16px 16px calc(var(--sb) + 40px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card h3{font-size:16px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.grid{display:grid;gap:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.tile b{display:block;font-family:var(--disp);font-size:32px;line-height:1.1}
+.tile span{font-size:12px;color:var(--mute);font-weight:600}
+.tile.hot b{color:var(--ok)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.bars{display:flex;align-items:flex-end;gap:4px;height:120px;padding-top:6px}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:100%}
+.bars i{display:block;width:100%;border-radius:5px 5px 2px 2px;background:var(--run);min-height:2px}
+.bars.g i{background:var(--ping)}
+.bars small{font-size:10px;color:var(--mute)}
+.bars em{font-style:normal;font-size:10px;color:var(--ink);font-weight:700}
+.split{display:flex;height:34px;border-radius:10px;overflow:hidden;font-size:13px;font-weight:700}
+.split div{display:grid;place-items:center;min-width:0;overflow:hidden;white-space:nowrap}
+.list{display:flex;flex-direction:column}
+.item{display:flex;align-items:center;gap:10px;padding:11px 4px;border-top:1px solid var(--line);text-align:left;width:100%}
+.item:first-child{border-top:0}
+button.item:hover{background:rgba(255,255,255,.02)}
+.item .main{flex:1;min-width:0}
+.item .main b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .main span{font-size:12px;color:var(--mute);display:block}
+.item .num{text-align:right;font-size:12px;color:var(--mute);flex:none}
+.item .num b{display:block;font-size:15px;color:var(--ink);font-family:var(--disp)}
+.flag{font-size:18px;width:24px;text-align:center;flex:none}
+.room{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;text-align:left;width:100%;display:flex;flex-direction:column;gap:8px}
+.room .top{display:flex;align-items:center;gap:8px}
+.room .code{font-family:var(--disp);font-size:24px;letter-spacing:.12em;flex:1}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+.filter{display:flex;gap:8px;margin-bottom:12px}
+.filter .inp{flex:1}
+.filter select{flex:0 0 130px}
+.empty{padding:30px 10px;text-align:center;color:var(--mute)}
+.fb{padding:12px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.fb:first-child{border-top:0}
+.fb p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.fb.done p{color:var(--mute)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.lbl{font-size:13px;color:var(--mute);font-weight:600;margin:0 0 6px}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.heat{display:grid;grid-template-columns:repeat(15,1fr);gap:3px}
+.heat i{aspect-ratio:1;border-radius:3px;background:#1f2533}
+.heat i.on{background:var(--run)}
+#sheet{position:fixed;inset:0;z-index:50;background:rgba(5,6,9,.7);display:flex;align-items:flex-end;justify-content:center}
+#sheet .box{background:var(--bg);border:1px solid var(--line);border-radius:20px 20px 0 0;width:100%;max-width:640px;max-height:90dvh;overflow-y:auto;padding:16px 16px calc(var(--sb) + 20px);display:flex;flex-direction:column;gap:14px}
+@media(min-width:700px){#sheet{align-items:center}#sheet .box{border-radius:20px}}
+#sheet .hd{display:flex;align-items:center;gap:10px}
+#sheet .hd h2{flex:1;font-size:26px;overflow-wrap:anywhere}
+#toast{position:fixed;left:50%;bottom:calc(var(--sb) + 20px);transform:translateX(-50%);z-index:90;background:#e9edf5;color:#0a0c10;font-weight:600;padding:10px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:90vw}
+.warnbox{background:#2a1a10;border:1px solid #6b4318;color:#ffd9a8;border-radius:12px;padding:10px 12px;font-size:14px}
+.warnbox.red{background:#2a1016;border-color:#6b1f2c;color:#ffc2cb}
+</style>
+<section id="app" hidden>
+  <div class="bar"><div class="row1"><h2>CONTROL <span>ROOM</span></h2><span class="mute" style="font-size:12px" id="upd"></span><a class="btn sm" href="/">Game</a></div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="overview" class="on">Overview</button><button data-tab="live">Live <span class="badge" id="liveN" hidden></span></button><button data-tab="players">Players</button>
+      <button data-tab="games">Games</button><button data-tab="feedback">Feedback <span class="badge" id="fbN" hidden></span></button><button data-tab="controls">Controls</button><button data-tab="log">Log</button>
+    </nav></div>
+  <main id="main"></main>
+</section>
+<div id="sheet" hidden><div class="box" id="sbox"></div></div>
+<div id="toast" hidden></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TOK = ''; try { TOK = sessionStorage.getItem('pingedAdmin') || ''; } catch (e) {}
+let TAB = 'overview', timer = null, cache = {};
+const now = () => Date.now();
+const flag = cc => cc && /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 127397 + c.charCodeAt(0))) : '·';
+const ago = t => { if (!t) return '—'; const s = Math.max(0, (now() - t) / 1000); if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago'; if (s < 86400) return Math.floor(s / 3600) + 'h ago'; return Math.floor(s / 86400) + 'd ago'; };
+const when = t => t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+const dur = ms => { if (ms == null) return '—'; const s = Math.round(ms / 1000), m = Math.floor(s / 60); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + ':' + String(s % 60).padStart(2, '0'); };
+const km = m => !m ? '0 m' : m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km';
+const WIN = { runners: ['Runners won', 'run'], hunters: ['Hunters won', 'hunt'], admin: ['Ended by admin', 'dead'], abandoned: ['Abandoned', 'dead'], unknown: ['Unknown', 'dead'] };
+function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
+
+async function api(action, body = {}) {
+  const r = await fetch('/api/admin/' + action, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': TOK }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: r.status === 404 ? 'The Pinged server is not running (404). Check the deploy.' : 'Bad reply from server' }));
+  if (r.status === 401 && action !== 'unlock') { lockUp(j.error); throw new Error(j.error); }
+  if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
+  return j;
+}
+function lockUp(msg) { TOK = ''; try { sessionStorage.removeItem('pingedAdmin'); } catch (e) {} clearInterval(timer); $('#app').hidden = true; $('#lock').hidden = false; $('#err').textContent = msg || ''; closeSheet(); }
+$('#lockF').addEventListener('submit', async e => {
+  e.preventDefault(); $('#err').textContent = '';
+  try { const j = await api('unlock', { code: $('#code').value.trim() }); TOK = j.token; try { sessionStorage.setItem('pingedAdmin', TOK); } catch (x) {} $('#code').value = ''; enter(); }
+  catch (x) { $('#err').textContent = x.message === 'Failed to fetch' ? "Can't reach the server." : x.message; }
+});
+function enter() { $('#lock').hidden = true; $('#app').hidden = false; go(TAB); clearInterval(timer); timer = setInterval(refresh, 5000); }
+function refresh() { if (document.hidden || !$('#sheet').hidden && TAB !== 'live') return; if (['overview', 'live'].includes(TAB)) go(TAB, true); if (TAB === 'live' && !$('#sheet').hidden && sheetRoom) { const t = $('#rmsg'); if (!t || (!t.value && document.activeElement !== t)) openRoom(sheetRoom, true).catch(() => {}); } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && TOK) refresh(); });
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); });
+
+async function go(tab, quiet) {
+  TAB = tab; document.querySelectorAll('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if (!quiet) $('#main').innerHTML = '<div class="empty">Loading…</div>';
+  try { await VIEWS[tab](); $('#upd').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }
+  catch (e) { if (!quiet) $('#main').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+const badge = (id, n) => { const b = $(id); b.textContent = n; b.hidden = !n; };
+
+/* ---------- OVERVIEW ---------- */
+const VIEWS = {};
+VIEWS.overview = async () => {
+  const o = await api('overview'); badge('#liveN', o.liveGames + o.lobbies);
+  const maxA = Math.max(1, ...o.series.map(d => d.active)), maxG = Math.max(1, ...o.series.map(d => d.games));
+  const wr = o.wins.runners + o.wins.hunters, rp = wr ? Math.round(o.wins.runners / wr * 100) : 50;
+  const dl = d => new Date(d + 'T12:00').toLocaleDateString([], { weekday: 'narrow' });
+  $('#main').innerHTML = `<div class="grid">
+    ${o.maint.on ? `<div class="warnbox red"><b>Maintenance is ON.</b> New games are blocked. Turn it off in Controls when your update is live.</div>` : ''}
+    ${o.defaultPass ? `<div class="warnbox">You're still using the starting passcode. You can change it in Controls.</div>` : ''}
+    <div class="tiles">
+      <div class="tile hot"><b>${o.online}</b><span>Online now</span></div><div class="tile"><b>${o.liveGames}</b><span>Games running</span></div>
+      <div class="tile"><b>${o.lobbies}</b><span>Lobbies open</span></div><div class="tile"><b>${o.todayPlayers}</b><span>Players today</span></div>
+      <div class="tile"><b>${o.newToday}</b><span>New today</span></div><div class="tile"><b>${o.gamesToday}</b><span>Games today</span></div>
+      <div class="tile"><b>${o.totalPlayers}</b><span>All-time players</span></div><div class="tile"><b>${o.totalGames}</b><span>All-time games</span></div>
+    </div>
+    <div class="two">
+      <div class="card"><h3>Players per day <span class="mute" style="font-size:12px;font-weight:500">last 14 days</span></h3>
+        <div class="bars">${o.series.map(d => `<div title="${d.day}: ${d.active} players, ${d.fresh} new"><em>${d.active || ''}</em><i style="height:${d.active / maxA * 100}%"></i><small>${dl(d.day)}</small></div>`).join('')}</div></div>
+      <div class="card"><h3>Games per day <span class="mute" style="font-size:12px;font-weight:500">last 14 days</span></h3>
+        <div class="bars g">${o.series.map(d => `<div title="${d.day}: ${d.games} games"><em>${d.games || ''}</em><i style="height:${d.games / maxG * 100}%"></i><small>${dl(d.day)}</small></div>`).join('')}</div></div>
+    </div>
+    <div class="two">
+      <div class="card"><h3>Who wins</h3>
+        ${wr ? `<div class="split"><div style="width:${rp}%;background:var(--run);color:#04202b">${rp >= 15 ? 'Runners ' + rp + '%' : ''}</div><div style="width:${100 - rp}%;background:var(--hunt)">${100 - rp >= 15 ? 'Hunters ' + (100 - rp) + '%' : ''}</div></div>
+          <p class="mute" style="font-size:13px;margin:10px 0 0">${o.wins.runners} runner wins, ${o.wins.hunters} hunter wins, ${o.wins.other} abandoned or ended. If one side wins way more, change the default ping time or head start.</p>` : '<div class="empty">No finished games yet</div>'}
+        <dl class="kv" style="margin-top:12px"><dt>Avg game length</dt><dd>${dur(o.avgDur)}</dd><dt>Avg players per game</dt><dd>${o.avgPlayers ? o.avgPlayers.toFixed(1) : '—'}</dd></dl></div>
+      <div class="card"><h3>Most active players</h3><div class="list">${o.top.length ? o.top.map(p => `<button class="item" data-player="${esc(p.id)}"><span class="flag">${flag(p.country)}</span><div class="main"><b>${esc(p.name)}</b></div><div class="num"><b>${p.games}</b>games · ${p.wins} wins</div></button>`).join('') : '<div class="empty">No players yet</div>'}</div>
+        ${o.countries.length ? `<p class="lbl" style="margin-top:12px">Where players are</p><div class="tools">${o.countries.map(c => `<span class="pill">${flag(c.country)} ${c.n}</span>`).join('')}</div>` : ''}</div>
+    </div></div>`;
+};
+
+/* ---------- LIVE ---------- */
+const STATE = r => r.state === 'live' ? (r.pausedAt ? ['Paused', 'warn'] : ['Live', 'ok']) : r.state === 'lobby' ? ['Lobby', ''] : r.state === 'over' ? ['Results', 'dead'] : ['Empty', 'dead'];
+VIEWS.live = async () => {
+  const { rooms } = await api('live'); const act = rooms.filter(r => r.connected > 0); badge('#liveN', act.filter(r => r.state === 'live' || r.state === 'lobby').length);
+  const card = r => { const [s, c] = STATE(r), ig = (r.players || []).filter(p => p.inGame), on = ig.filter(p => p.online).length;
+    const rn = ig.filter(p => (p.startRole || p.role) === 'runner'), alive = rn.filter(p => p.role === 'runner' && p.status === 'active').length;
+    return `<button class="room" data-room="${esc(r.code)}"><div class="top"><span class="code">${esc(r.code)}</span><span class="pill ${c}">${s}</span></div>
+      <div class="mute" style="font-size:13px">Host ${esc(r.host || '—')} · ${r.mode === 'infection' ? 'Infection' : 'Classic'} · ${on}/${ig.length} online</div>
+      ${r.state === 'live' ? `<div style="font-size:13px"><b style="color:var(--run)">${alive}</b> of ${rn.length} runners still free · started ${ago(r.startAt)}</div>` : ''}</button>`; };
+  const stale = rooms.filter(r => !r.connected);
+  $('#main').innerHTML = `<div class="grid"><p class="mute" style="margin:0;font-size:13px">Refreshes every 5 seconds. Tap a game to message it, kick someone or end it. Player locations are never shown here.</p>
+    ${act.length ? `<div class="rooms">${act.map(card).join('')}</div>` : '<div class="card empty">Nobody is playing right now.</div>'}
+    ${stale.length ? `<p class="lbl" style="margin-top:8px">Empty games (cleared after 6 hours)</p><div class="rooms">${stale.map(card).join('')}</div>` : ''}</div>`;
+};
+let sheetRoom = null;
+async function openRoom(code, quiet) {
+  sheetRoom = code; const { room: r } = await api('room', { code }); if (!quiet || $('#sheet').hidden) openSheet();
+  const [s, c] = STATE(r), ps = (r.players || []).sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
+  const role = p => p.role === 'hunter' ? `<span class="pill hunt">${p.infected ? 'Infected' : 'Hunter'}</span>` : p.status === 'caught' ? '<span class="pill dead">Caught</span>' : '<span class="pill run">Runner</span>';
+  $('#sbox').innerHTML = `<div class="hd"><h2 style="letter-spacing:.12em">${esc(r.code)}</h2><span class="pill ${c}">${s}</span><button class="btn sm" data-close>Close</button></div>
+    <dl class="kv"><dt>Host</dt><dd>${esc(r.host || '—')}</dd><dt>Mode</dt><dd>${r.mode === 'infection' ? 'Infection' : 'Classic'} · pings every ${dur(r.ping)} · ${r.fuzzy ? 'fuzzy' : 'exact'} · abilities ${r.abil ? 'on' : 'off'}</dd>
+    <dt>Length</dt><dd>${dur(r.dur)} with ${dur(r.head)} head start</dd><dt>Boundary</dt><dd>${r.zoneR ? r.zoneR + ' m circle' : 'none'}</dd>${r.state === 'live' ? `<dt>Started</dt><dd>${when(r.startAt)}</dd>` : ''}</dl>
+    <div class="card"><h3>Players (${ps.length})</h3><div class="list">${ps.length ? ps.map(p => `<div class="item"><span class="dot ${p.online ? '' : 'off'}"></span><div class="main"><b>${esc(p.name)}</b><span>${p.online ? 'Connected' : 'Not connected'}${p.inGame ? '' : ' · joined late'}</span></div>${role(p)}
+      <button class="btn sm" data-player="${esc(p.id)}">Profile</button><button class="btn sm red" data-kick="${esc(p.id)}" data-name="${esc(p.name)}">Kick</button></div>`).join('') : '<div class="empty">No players</div>'}</div></div>
+    <div class="card"><h3>Message this game</h3><textarea class="inp" id="rmsg" maxlength="300" placeholder="Pops up on every phone in this game"></textarea><div class="tools" style="margin-top:8px"><button class="btn pri" data-notice="${esc(r.code)}">Send message</button></div></div>
+    <div class="tools">${r.state === 'live' ? `<button class="btn red" data-end="${esc(r.code)}">End game now</button>` : ''}<button class="btn" data-closeroom="${esc(r.code)}">Close game for everyone</button></div>`;
+}
+
+/* ---------- PLAYERS ---------- */
+let pq = '', psort = 'last';
+const ptype = p => { const d = (now() - p.last) / 86400e3; if (p.banned) return ['Banned', 'hunt']; if ((now() - p.first) / 86400e3 < 3) return ['New', 'warn']; if (d > 21) return ['Gone', 'dead']; if (d > 7) return ['Slipping', 'dead']; if (p.days14 >= 3) return ['Regular', 'ok']; return ['Casual', '']; };
+VIEWS.players = async () => {
+  if (!$('#pq')) $('#main').innerHTML = `<div class="filter"><input class="inp" id="pq" placeholder="Search names" value="${esc(pq)}" aria-label="Search names"><select class="inp" id="psort" aria-label="Sort">
+    ${[['last', 'Last seen'], ['first', 'Newest'], ['games', 'Most games'], ['wins', 'Most wins'], ['name', 'Name']].map(([v, l]) => `<option value="${v}" ${v === psort ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div id="plist"><div class="empty">Loading…</div></div>`;
+  const { players, total } = await api('players', { q: pq, sort: psort });
+  $('#plist').innerHTML = `<p class="lbl">${players.length} of ${total} players · labels: New (first 3 days), Regular (3+ days in last 2 weeks), Slipping (gone 7+ days), Gone (21+ days)</p>
+    <div class="card"><div class="list">${players.length ? players.map(p => { const [t, c] = ptype(p); return `<button class="item" data-player="${esc(p.id)}"><span class="flag">${flag(p.country)}</span>
+      <div class="main"><b>${p.online ? '<span class="dot"></span> ' : ''}${esc(p.name)}</b><span>Seen ${ago(p.last)} · joined ${ago(p.first)}</span></div><span class="pill ${c}">${t}</span><div class="num"><b>${p.games}</b>${p.wins} wins</div></button>`; }).join('') : '<div class="empty">No players match</div>'}</div></div>`;
+};
+document.addEventListener('input', e => { if (e.target.id === 'pq') { pq = e.target.value; clearTimeout(VIEWS.pt); VIEWS.pt = setTimeout(() => VIEWS.players(), 250); } });
+document.addEventListener('change', e => { if (e.target.id === 'psort') { psort = e.target.value; VIEWS.players(); } });
+async function openPlayer(id) {
+  sheetRoom = null; const { player: p, days, games } = await api('player', { id }); openSheet();
+  const [t, c] = ptype({ ...p, days14: days.filter(d => d >= new Date(now() - 13 * 864e5).toISOString().slice(0, 10)).length });
+  const set = new Set(days), cells = []; for (let i = 29; i >= 0; i--) { const d = new Date(now() - i * 864e5); const k = d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }); cells.push(`<i class="${set.has(k) ? 'on' : ''}" title="${k}"></i>`); }
+  $('#sbox').innerHTML = `<div class="hd"><span class="flag" style="font-size:28px">${flag(p.country)}</span><h2>${esc(p.name)}</h2><span class="pill ${c}">${t}</span><button class="btn sm" data-close>Close</button></div>
+    ${p.banned ? `<div class="warnbox red"><b>Banned</b>${p.ban_reason ? ': ' + esc(p.ban_reason) : ''} · ${p.ban_until === 0 ? 'forever' : 'until ' + when(p.ban_until)}</div>` : ''}
+    <div class="tiles"><div class="tile"><b>${p.games}</b><span>Games</span></div><div class="tile"><b>${p.wins}</b><span>Wins</span></div><div class="tile"><b>${p.tags}</b><span>Runners caught</span></div><div class="tile"><b>${p.caught}</b><span>Times caught</span></div><div class="tile"><b>${km(p.dist)}</b><span>Distance moved</span></div></div>
+    <dl class="kv"><dt>First seen</dt><dd>${when(p.first)}</dd><dt>Last seen</dt><dd>${when(p.last)} (${ago(p.last)})</dd><dt>Country</dt><dd>${esc(p.country || 'unknown')}</dd><dt>Days played</dt><dd>${days.length}</dd><dt>Device ID</dt><dd class="mute" style="font-size:12px">${esc(p.id)}</dd>${p.forced ? '<dt>Name</dt><dd>Locked by you</dd>' : ''}</dl>
+    <div><p class="lbl">Last 30 days</p><div class="heat">${cells.join('')}</div></div>
+    <div class="card"><h3>Recent games</h3><div class="list">${games.length ? games.map(g => { const [w, wc] = WIN[g.winner] || WIN.unknown, rr = g.me.startRole === 'runner';
+      const out = rr ? (g.me.status === 'caught' || g.me.infected ? (g.me.infected ? 'Infected' : 'Caught') : 'Survived') : 'Hunted';
+      return `<button class="item" data-game="${g.gid}"><div class="main"><b>${rr ? 'Runner' : 'Hunter'} · ${out}</b><span>${when(g.started)} · ${esc(g.code)} · ${g.nplayers} players</span></div><span class="pill ${wc}">${w}</span></button>`; }).join('') : '<div class="empty">No games yet</div>'}</div></div>
+    <div class="card"><h3>Rename</h3><div class="filter" style="margin:0"><input class="inp" id="rn" maxlength="16" value="${esc(p.name)}" aria-label="New name"><button class="btn pri" data-rename="${esc(p.id)}">Save</button></div>
+      <p class="mute" style="font-size:12px;margin:8px 0 0">Saving locks the name so they can't change it back. ${p.forced ? `<button class="btn sm" data-unlockname="${esc(p.id)}">Let them pick again</button>` : ''}</p></div>
+    <div class="card"><h3>${p.banned ? 'Ban' : 'Ban player'}</h3>${p.banned ? `<button class="btn pri" data-unban="${esc(p.id)}" data-name="${esc(p.name)}">Unban</button>` : `
+      <div class="field"><label class="lbl" for="br">Reason (they see this)</label><input class="inp" id="br" maxlength="120" placeholder="e.g. faking tags"></div>
+      <div class="field"><label class="lbl" for="bh">Length</label><select class="inp" id="bh"><option value="1">1 hour</option><option value="24" selected>1 day</option><option value="168">1 week</option><option value="720">30 days</option><option value="0">Forever</option></select></div>
+      <button class="btn red" data-ban="${esc(p.id)}" data-name="${esc(p.name)}">Ban ${esc(p.name)}</button>
+      <p class="mute" style="font-size:12px;margin:8px 0 0">Bans are tied to their phone's browser. Someone who clears their browser data shows up as a new player.</p>`}</div>
+    <button class="btn" data-delplayer="${esc(p.id)}" data-name="${esc(p.name)}">Remove player from the list</button>`;
+}
+
+/* ---------- GAMES ---------- */
+VIEWS.games = async () => {
+  const { games } = await api('games');
+  $('#main').innerHTML = `<div class="card"><h3>Finished games <span class="mute" style="font-size:12px;font-weight:500">${games.length} most recent</span></h3><div class="list">${games.length ? games.map(g => { const [w, c] = WIN[g.winner] || WIN.unknown;
+    return `<button class="item" data-game="${g.gid}"><div class="main"><b>${esc(g.code)} · ${g.mode === 'infection' ? 'Infection' : 'Classic'}</b><span>${when(g.started)} · host ${esc(g.host || '—')} · ${g.runners} runners, ${g.hunters} hunters</span></div><span class="pill ${c}">${w}</span><div class="num"><b>${dur(g.dur)}</b>long</div></button>`; }).join('') : '<div class="empty">No games finished yet</div>'}</div></div>`;
+};
+async function openGame(gid) {
+  sheetRoom = null; const { game: g } = await api('game', { gid }); openSheet(); const [w, c] = WIN[g.winner] || WIN.unknown, names = Object.fromEntries(g.detail.map(p => [p.id, p.name]));
+  $('#sbox').innerHTML = `<div class="hd"><h2 style="letter-spacing:.1em">${esc(g.code)}</h2><span class="pill ${c}">${w}</span><button class="btn sm" data-close>Close</button></div>
+    <dl class="kv"><dt>Played</dt><dd>${when(g.started)}</dd><dt>Mode</dt><dd>${g.mode === 'infection' ? 'Infection' : 'Classic'}</dd><dt>Hunt time</dt><dd>${dur(g.dur)}</dd><dt>Host</dt><dd>${esc(g.host || '—')}</dd></dl>
+    <div class="card"><div class="list">${g.detail.map(p => { const rr = p.startRole === 'runner', out = rr ? (p.status === 'caught' || p.infected ? `${p.infected ? 'Infected' : 'Caught'}${p.caughtBy && names[p.caughtBy] ? ' by ' + esc(names[p.caughtBy]) : ''}` : 'Survived') : 'Hunter';
+      return `<button class="item" data-player="${esc(p.id)}"><div class="main"><b>${esc(p.name)}</b><span>${out} · ${km(p.dist)} moved</span></div><span class="pill ${rr ? 'run' : 'hunt'}">${rr ? 'Runner' : 'Hunter'}</span></button>`; }).join('')}</div></div>`;
+}
+
+/* ---------- FEEDBACK ---------- */
+VIEWS.feedback = async () => {
+  const { items, open } = await api('feedbackList'); badge('#fbN', open);
+  $('#main').innerHTML = `<div class="card"><h3>Feedback <span class="mute" style="font-size:12px;font-weight:500">${open} new</span></h3><div>${items.length ? items.map(f => `<div class="fb ${f.done ? 'done' : ''}">
+    <div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(f.name || 'Anonymous')}</b><span class="mute" style="font-size:12px">${ago(f.t)} · ${esc(f.page || '')}</span></div><p>${esc(f.text)}</p>
+    <div class="tools"><button class="btn sm" data-fbdone="${f.fid}" data-v="${f.done ? 0 : 1}">${f.done ? 'Mark new' : 'Mark done'}</button>${f.pid ? `<button class="btn sm" data-player="${esc(f.pid)}">Profile</button>` : ''}<button class="btn sm" data-fbdel="${f.fid}">Delete</button></div></div>`).join('') : '<div class="empty">No feedback yet. Players can send it from the home screen and the results screen.</div>'}</div></div>`;
+};
+
+/* ---------- CONTROLS ---------- */
+VIEWS.controls = async () => {
+  const o = await api('overview'), m = o.maint, a = o.announce;
+  $('#main').innerHTML = `<div class="two">
+    <div class="card"><h3>Update mode <span class="pill ${m.on ? 'hunt' : 'ok'}">${m.on ? 'ON' : 'OFF'}</span></h3>
+      <p class="mute" style="font-size:13px;margin:0 0 10px">Turn this on before you upload an update. New games and new joins are blocked. Games already running keep going, and players already in a game can reconnect.</p>
+      <div class="field"><label class="lbl" for="mm">Message players see</label><input class="inp" id="mm" maxlength="200" value="${esc(m.msg || '')}" placeholder="Pinged is getting an update. Back in a few minutes."></div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:12px"><input type="checkbox" id="mw"> Also pop this message up in running games</label>
+      <button class="btn ${m.on ? 'pri' : 'red'}" data-maint="${m.on ? 0 : 1}">${m.on ? 'Turn update mode OFF' : 'Turn update mode ON'}</button></div>
+    <div class="card"><h3>Announcement</h3>
+      ${a ? `<div class="warnbox" style="margin-bottom:10px">Showing now: “${esc(a.text)}” until ${when(a.until)}</div>` : ''}
+      <p class="mute" style="font-size:13px;margin:0 0 10px">Shows on the home screen, pops up for everyone in a game right now, and for anyone who joins while it's active.</p>
+      <div class="field"><textarea class="inp" id="an" maxlength="300" placeholder="e.g. New mode dropped: Infection!"></textarea></div>
+      <div class="field"><label class="lbl" for="ah">Show for</label><select class="inp" id="ah"><option value="2">2 hours</option><option value="24" selected>1 day</option><option value="72">3 days</option><option value="168">1 week</option></select></div>
+      <div class="tools"><button class="btn pri" data-announce>Post</button>${a ? '<button class="btn" data-unannounce>Take it down</button>' : ''}</div></div>
+    <div class="card"><h3>Passcode</h3><p class="mute" style="font-size:13px;margin:0 0 10px">${o.defaultPass ? 'Still the starting passcode (67420).' : 'Custom passcode set.'} Changing it signs out every other admin session. If you set an ADMIN_KEY secret in Cloudflare, that always works too.</p>
+      <div class="filter" style="margin:0"><input class="inp" id="np" type="password" autocomplete="new-password" placeholder="New passcode" aria-label="New passcode"><button class="btn pri" data-pass>Change</button></div></div>
+    <div class="card"><h3>Session</h3><dl class="kv"><dt>Server build</dt><dd>${o.build}</dd><dt>Hidden door</dt><dd>Tap the red dot in the middle of the home-screen radar 5 times fast</dd><dt>Direct link</dt><dd>${esc(location.origin)}/admin</dd></dl>
+      <div class="tools" style="margin-top:12px"><button class="btn" data-logout>Sign out</button></div></div></div>`;
+};
+
+/* ---------- LOG ---------- */
+VIEWS.log = async () => {
+  const { items } = await api('audit');
+  $('#main').innerHTML = `<div class="card"><h3>Admin log</h3><div class="list">${items.length ? items.map(i => `<div class="item"><div class="main"><b>${esc(i.action)}</b><span>${esc(i.detail)}</span></div><div class="num">${when(i.t)}</div></div>`).join('') : '<div class="empty">Nothing yet</div>'}</div></div>`;
+};
+
+/* ---------- sheet + actions ---------- */
+function openSheet() { $('#sheet').hidden = false; document.body.style.overflow = 'hidden'; }
+function closeSheet() { $('#sheet').hidden = true; document.body.style.overflow = ''; sheetRoom = null; }
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+const sure = (msg) => new Promise(res => { const old = $('#sbox').innerHTML, wasOpen = !$('#sheet').hidden;
+  const box = document.createElement('div'); box.id = 'confirm'; box.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(5,6,9,.75);display:grid;place-items:center;padding:20px';
+  box.innerHTML = `<div class="card" style="max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px"><b style="font-size:17px">${msg}</b><div class="tools"><button class="btn red" data-y>Yes, do it</button><button class="btn" data-n>Cancel</button></div></div>`;
+  document.body.append(box); box.addEventListener('click', e => { if (e.target.closest('[data-y]')) { box.remove(); res(true); } else if (e.target.closest('[data-n]') || e.target === box) { box.remove(); res(false); } }); });
+async function run(fn, ok) { try { await fn(); if (ok) toast(ok); } catch (e) { toast(e.message); } }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button,[data-room]'); if (!b) return; const d = b.dataset;
+  if ('close' in d) return closeSheet();
+  if (d.room) return run(() => openRoom(d.room));
+  if (d.player) return run(() => openPlayer(d.player));
+  if (d.game) return run(() => openGame(d.game));
+  if (d.kick) { if (await sure(`Kick ${esc(d.name)} from this game? They can't rejoin this code.`)) run(async () => { await api('kick', { code: sheetRoom, id: d.kick, name: d.name }); await openRoom(sheetRoom, true); }, d.name + ' kicked'); return; }
+  if (d.notice) { const text = $('#rmsg').value.trim(); if (!text) return toast('Write a message first'); return run(async () => { await api('notice', { code: d.notice, text }); $('#rmsg').value = ''; }, 'Message sent'); }
+  if (d.end) { if (await sure('End this game now for everyone? It shows as "Ended by admin".')) run(async () => { await api('endGame', { code: d.end }); await openRoom(d.end, true); }, 'Game ended'); return; }
+  if (d.closeroom) { if (await sure('Close this game? Everyone gets sent back to the home screen and the code stops working.')) run(async () => { await api('closeRoom', { code: d.closeroom }); closeSheet(); go('live'); }, 'Game closed'); return; }
+  if (d.rename) { const name = $('#rn').value.trim(); return run(async () => { await api('rename', { id: d.rename, name }); await openPlayer(d.rename); }, 'Renamed'); }
+  if (d.unlockname) return run(async () => { await api('unlockName', { id: d.unlockname }); await openPlayer(d.unlockname); }, 'Name unlocked');
+  if (d.ban) { if (await sure(`Ban ${esc(d.name)}? They get kicked from any game right now.`)) run(async () => { await api('ban', { id: d.ban, name: d.name, reason: $('#br').value.trim(), hours: +$('#bh').value }); await openPlayer(d.ban); }, d.name + ' banned'); return; }
+  if (d.unban) return run(async () => { await api('unban', { id: d.unban, name: d.name }); await openPlayer(d.unban); }, 'Unbanned');
+  if (d.delplayer) { if (await sure(`Remove ${esc(d.name)} from the players list? Their stats are wiped. If they play again they come back as new.`)) run(async () => { await api('deletePlayer', { id: d.delplayer }); closeSheet(); go('players'); }, 'Removed'); return; }
+  if (d.fbdone) return run(async () => { await api('feedbackDone', { fid: +d.fbdone, done: d.v === '1' }); go('feedback', true); });
+  if (d.fbdel) { if (await sure('Delete this feedback?')) run(async () => { await api('feedbackDel', { fid: +d.fbdel }); go('feedback', true); }); return; }
+  if (d.maint) { const on = d.maint === '1'; if (!on || await sure('Turn update mode ON? Nobody can start or join a new game until you turn it off.')) run(async () => { await api('maint', { on, msg: $('#mm').value.trim(), warn: $('#mw').checked }); go('controls', true); }, on ? 'Update mode ON' : 'Update mode OFF'); return; }
+  if ('announce' in d) { const text = $('#an').value.trim(); if (!text) return toast('Write the announcement first'); return run(async () => { await api('announce', { text, hours: +$('#ah').value }); go('controls', true); }, 'Posted'); }
+  if ('unannounce' in d) return run(async () => { await api('announce', { text: '' }); go('controls', true); }, 'Taken down');
+  if ('pass' in d) { const next = $('#np').value.trim(); if (next.length < 4) return toast('At least 4 characters'); if (await sure('Change the passcode? Write it down first.')) run(async () => { await api('pass', { next }); $('#np').value = ''; go('controls', true); }, 'Passcode changed'); return; }
+  if ('logout' in d) { try { await api('logout'); } catch (x) {} lockUp('Signed out.'); }
+});
+
+if (TOK) api('overview').then(enter).catch(() => {}); else $('#code').focus();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0a0c10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pinged">
+<title>Pinged — real-life manhunt</title>
+<meta name="claude:search" content="A real-world GPS manhunt game for phones. Runners hide while hunters chase them, and runners' locations are pinged to hunters on a timer. Includes lobbies with codes, a live map, head start, boundary zone, abilities, tagging and a practice mode against bots. Similar to Scram and other manhunt or hide-and-seek apps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--disp:"Chakra Petch",Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--bg:#0a0c10;--panel:#141821;--panel2:#1c2230;--line:#2a3142;--ink:#eef1f7;--mute:#8d96a8;--run:#3ad1ff;--hunt:#ff3b55;--ping:#ffd23f;--ok:#4ade80;--r:16px;
+--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
+h1,h2,h3,.disp{font-family:var(--disp),Inter,sans-serif;letter-spacing:.01em;margin:0;line-height:1.05}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
+input{font:inherit;font-size:16px;color:var(--ink)}
+.scr{position:fixed;inset:0;display:none;flex-direction:column}
+.scr.on{display:flex}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 20px;border-radius:14px;font-weight:700;background:var(--panel2);border:1px solid var(--line);transition:transform .08s}
+.btn:active{transform:scale(.97)}
+.btn:focus-visible,.seg button:focus-visible,input:focus-visible{outline:2px solid var(--ping);outline-offset:2px}
+.btn.pri{background:var(--ping);color:#14120a;border-color:var(--ping)}
+.btn.run{background:var(--run);color:#04202b;border-color:var(--run)}
+.btn.hunt{background:var(--hunt);color:#fff;border-color:var(--hunt)}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.4;pointer-events:none}
+.btn.sm{min-height:40px;padding:0 14px;font-size:14px;border-radius:11px}
+.mute{color:var(--mute)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:var(--panel2)}
+.pill.run{background:rgba(58,209,255,.15);color:var(--run)}
+.pill.hunt{background:rgba(255,59,85,.15);color:var(--hunt)}
+.pill.dead{background:#2a2f3a;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- HOME -->
+<style>
+#home{overflow-y:auto;padding:calc(var(--st) + 16px) 20px calc(var(--sb) + 20px);background:radial-gradient(120% 70% at 50% 18%,#16202e 0%,var(--bg) 60%)}
+#home .wrap{max-width:440px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:14px;flex:1}
+.hero{position:relative;aspect-ratio:1/1;width:min(78vw,330px);margin:4px auto 0}
+.hero svg{width:100%;height:100%}
+.sweep{transform-origin:150px 150px;animation:spin 3.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.blip{animation:blip 3.2s ease-out infinite;opacity:0}
+@keyframes blip{0%,8%{opacity:0}12%{opacity:1}60%{opacity:.25}100%{opacity:0}}
+.title{text-align:center}
+.title h1{font-size:52px;letter-spacing:.04em}
+.title h1 span{color:var(--hunt)}
+.title p{margin:6px 0 0;color:var(--mute)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:13px;color:var(--mute);font-weight:600}
+.inp{height:52px;border-radius:14px;border:1px solid var(--line);background:var(--panel);padding:0 16px;width:100%}
+.inp.code{text-transform:uppercase;letter-spacing:.3em;font-family:var(--disp);font-weight:700;font-size:20px;text-align:center}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+details.adv{font-size:14px;color:var(--mute)}
+details.adv summary{cursor:pointer;padding:6px 0}
+.howto{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;font-size:14px;color:var(--mute)}
+.howto b{color:var(--ink)}
+.howto ol{margin:6px 0 0;padding-left:20px}
+.banner2{background:var(--ping);color:#14120a;border-radius:14px;padding:12px 14px;font-weight:600;font-size:14px}
+.banner2.warn{background:#3a1218;color:var(--ink);border:1px solid var(--hunt)}
+textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
+</style>
+<section id="home" class="scr on">
+  <div class="wrap">
+    <div class="hero" aria-hidden="true">
+      <svg viewBox="0 0 300 300">
+        <defs><radialGradient id="sg" cx="0" cy="0" r="1"><stop offset="0" stop-color="#ffd23f" stop-opacity=".55"/><stop offset="1" stop-color="#ffd23f" stop-opacity="0"/></radialGradient></defs>
+        <circle cx="150" cy="150" r="140" fill="#0e141d" stroke="#233046"/>
+        <circle cx="150" cy="150" r="100" fill="none" stroke="#233046"/>
+        <circle cx="150" cy="150" r="60" fill="none" stroke="#233046"/>
+        <path d="M150 10V290M10 150H290" stroke="#1b2536"/>
+        <path d="M60 90 L95 110 L120 95 L170 120 L210 105 L240 140" stroke="#223049" stroke-width="7" fill="none" stroke-linecap="round"/>
+        <path d="M80 210 L130 180 L150 200 L200 190 L230 220" stroke="#223049" stroke-width="7" fill="none" stroke-linecap="round"/>
+        <g class="sweep"><path d="M150 150 L150 10 A140 140 0 0 1 271 80 Z" fill="url(#sg)" opacity=".5"/><path d="M150 150 L150 10" stroke="#ffd23f" stroke-width="2"/></g>
+        <g class="blip" style="animation-delay:.35s"><circle cx="205" cy="92" r="16" fill="#3ad1ff" opacity=".18"/><circle cx="205" cy="92" r="6" fill="#3ad1ff"/></g>
+        <g class="blip" style="animation-delay:1.1s"><circle cx="228" cy="196" r="16" fill="#3ad1ff" opacity=".18"/><circle cx="228" cy="196" r="6" fill="#3ad1ff"/></g>
+        <g class="blip" style="animation-delay:2.2s"><circle cx="86" cy="178" r="16" fill="#3ad1ff" opacity=".18"/><circle cx="86" cy="178" r="6" fill="#3ad1ff"/></g>
+        <circle cx="150" cy="150" r="7" fill="#ff3b55"/><circle cx="150" cy="150" r="14" fill="none" stroke="#ff3b55" stroke-opacity=".5"/><circle id="egg" cx="150" cy="150" r="17" fill="transparent" style="cursor:default"/>
+      </svg>
+    </div>
+    <div class="banner2" id="homeB" hidden></div>
+    <div class="title"><h1>PING<span>ED</span></h1><p>Real-life manhunt. Runners hide. Hunters chase. The map tells on you.</p></div>
+    <div class="field"><label for="nm">Your name</label><input id="nm" class="inp" maxlength="16" autocomplete="nickname" placeholder="e.g. Nate"></div>
+    <button class="btn pri" data-act="create">Create a game</button>
+    <div class="row">
+      <input id="jc" class="inp code" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" aria-label="Game code">
+      <button class="btn" data-act="join" style="flex:0 0 auto">Join</button>
+    </div>
+    <button class="btn" id="rejoinBtn" data-act="rejoin" hidden>Rejoin last game</button>
+    <button class="btn ghost" data-act="practice">Practice solo vs bots</button>
+    <div class="howto"><b>How it works</b>
+      <ol><li>One person creates a game and shares the code.</li><li>Everyone picks Runner or Hunter.</li><li>Runners get a head start, then their spot is pinged to hunters on a timer.</li><li>Hunters tag runners in person. Runner taps "I'm caught" to confirm.</li></ol>
+    </div>
+    <button class="btn ghost sm" data-act="feedback">Send feedback</button>
+  </div>
+</section>
+
+<!-- LOBBY -->
+<style>
+#lobby{background:var(--bg)}
+.top{padding:calc(var(--st) + 12px) 18px 12px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
+.top h2{font-size:22px;flex:1}
+.lob{flex:1;overflow-y:auto;padding:16px 18px calc(var(--sb) + 110px)}
+.lob .in{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.codebox{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;align-items:center;gap:14px}
+.codebox .c{font-family:var(--disp);font-weight:700;font-size:40px;letter-spacing:.18em;flex:1;line-height:1}
+.codebox small{display:block;color:var(--mute);font-size:12px;margin-bottom:6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.card h3{font-size:16px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.plist{display:flex;flex-direction:column;gap:2px}
+.prow{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid var(--line)}
+.prow:first-child{border-top:0}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:14px;color:#0a0c10;flex:none}
+.prow .n{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow .n small{color:var(--mute);font-weight:500;margin-left:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.dot.off{background:#555}
+.rolepick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rolepick button{border-radius:14px;padding:14px;border:2px solid var(--line);background:var(--panel2);text-align:left;min-height:84px}
+.rolepick button b{display:block;font-family:var(--disp);font-size:20px}
+.rolepick button span{font-size:13px;color:var(--mute)}
+.rolepick .r.sel{border-color:var(--run);background:rgba(58,209,255,.12)}
+.rolepick .h.sel{border-color:var(--hunt);background:rgba(255,59,85,.12)}
+.set{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--line)}
+.set:first-of-type{border-top:0;padding-top:0}
+.set .lbl{font-size:13px;color:var(--mute);font-weight:600;display:flex;justify-content:space-between}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:40px;padding:0 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:14px;font-weight:600}
+.seg button.sel{background:var(--ping);color:#14120a;border-color:var(--ping)}
+.seg.ro button{pointer-events:none}
+#lmap{position:relative;z-index:0;isolation:isolate;height:200px;border-radius:12px;margin-top:8px;background:#11161f}
+.dock{position:fixed;z-index:50;left:0;right:0;bottom:0;padding:12px 18px calc(var(--sb) + 14px);background:linear-gradient(transparent,var(--bg) 30%);display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.dock>*{max-width:560px;width:100%;margin:0 auto}
+.note{font-size:13px;color:var(--mute);text-align:center}
+.status{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
+</style>
+<section id="lobby" class="scr">
+  <div class="top"><button class="btn sm ghost" data-act="leave" aria-label="Leave">Leave</button><h2>Lobby</h2><span class="status" id="netS"><span class="dot"></span>Online</span></div>
+  <div class="lob"><div class="in">
+    <div class="codebox"><div style="flex:1"><small>Game code</small><div class="c" id="lcode">------</div></div><button class="btn sm pri" data-act="share">Invite</button></div>
+    <div class="card"><h3>Pick your side</h3>
+      <div class="rolepick">
+        <button class="r" data-act="role" data-v="runner"><b style="color:var(--run)">Runner</b><span>Hide, move, survive the clock.</span></button>
+        <button class="h" data-act="role" data-v="hunter"><b style="color:var(--hunt)">Hunter</b><span>Follow the pings. Tag them.</span></button>
+      </div>
+    </div>
+    <div class="card"><h3><span id="pcount">Players</span><button class="btn sm" data-act="shuffle" id="shufBtn" hidden>Shuffle roles</button></h3><div class="plist" id="plist"></div></div>
+    <div class="card"><h3><span>Rules</span><span class="mute" style="font-size:12px;font-weight:500" id="hostNote"></span></h3><div id="sets"></div></div>
+  </div></div>
+  <div class="dock"><button class="btn pri" data-act="start" id="startBtn">Start game</button><div class="note" id="dockNote"></div></div>
+</section>
+
+<!-- GAME -->
+<style>
+#game{background:#0b0e13}
+#map{position:absolute;inset:0;z-index:0;isolation:isolate;background:#0b0e13}
+.leaflet-container{background:#0b0e13;font-family:Inter,sans-serif}
+.leaflet-control-attribution{background:rgba(10,12,16,.6)!important;color:#778!important;font-size:9px}
+.leaflet-control-attribution a{color:#99a!important}
+.hud{position:absolute;left:0;right:0;top:0;padding:calc(var(--st) + 10px) 12px 0;display:flex;gap:10px;align-items:flex-start;pointer-events:none;z-index:500}
+.hud>*{pointer-events:auto}
+.tbox{background:rgba(14,17,24,.88);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:16px;padding:8px 14px;flex:1}
+.tbox .ph{font-size:12px;font-weight:700;color:var(--mute);display:flex;gap:8px;align-items:center}
+.tbox .tm{font-family:var(--disp);font-weight:700;font-size:30px;line-height:1.05}
+.ring{width:72px;height:72px;flex:none;position:relative;background:rgba(14,17,24,.88);border:1px solid var(--line);border-radius:50%;display:grid;place-items:center}
+.ring svg{position:absolute;inset:4px;transform:rotate(-90deg)}
+.ring .v{font-family:var(--disp);font-weight:700;font-size:16px;line-height:1;text-align:center}
+.ring .v small{display:block;font-size:8px;letter-spacing:.02em;color:var(--mute);font-family:Inter;font-weight:700}
+.ibtn{width:46px;height:46px;border-radius:14px;background:rgba(14,17,24,.88);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.ibtn svg{width:22px;height:22px}
+.side{position:absolute;right:12px;display:flex;flex-direction:column;gap:8px;z-index:500}
+.banner{position:absolute;left:12px;right:12px;z-index:510;border-radius:14px;padding:10px 14px;font-weight:600;font-size:14px;display:none}
+.banner.on{display:block}
+#gpsB{background:#3a1218;border:1px solid var(--hunt)}
+#warnB{background:var(--ping);color:#14120a;text-align:center;font-family:var(--disp);font-size:18px}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:520;background:rgba(14,17,24,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);border-radius:22px 22px 0 0;max-height:52%;display:flex;flex-direction:column;transition:max-height .25s}
+.sheet.min{max-height:96px}
+.grab{padding:8px 0 4px;display:flex;justify-content:center}
+.grab span{width:40px;height:5px;border-radius:9px;background:#3a4256}
+.sbody{overflow-y:auto;padding:4px 16px calc(var(--sb) + 14px);display:flex;flex-direction:column;gap:12px}
+.mehead{display:flex;align-items:center;gap:10px}
+.mehead .rl{font-family:var(--disp);font-size:22px;font-weight:700;flex:1}
+.heart{display:flex;align-items:center;gap:14px;border-radius:14px;padding:12px 14px;background:var(--panel2);border:1px solid var(--line)}
+.heart .hv{font-family:var(--disp);font-weight:700;font-size:22px;line-height:1}
+.heart .hs{font-size:12px;color:var(--mute)}
+.hicon{width:40px;height:40px;flex:none}
+.heart.l1 .hicon{animation:beat 1.4s infinite}
+.heart.l2{border-color:#ffb02e}.heart.l2 .hicon{animation:beat .9s infinite}
+.heart.l3{border-color:var(--hunt);background:#2a1016}.heart.l3 .hicon{animation:beat .45s infinite}
+@keyframes beat{0%,100%{transform:scale(1)}15%{transform:scale(1.22)}30%{transform:scale(1)}45%{transform:scale(1.12)}}
+.abil{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.abil button{border-radius:14px;padding:10px 12px;background:var(--panel2);border:1px solid var(--line);text-align:left;min-height:60px}
+.abil button b{display:block;font-size:15px}
+.abil button span{font-size:12px;color:var(--mute)}
+.abil button.armed{border-color:var(--ping);background:rgba(255,210,63,.12)}
+.abil button:disabled{opacity:.4}
+.tlist{display:flex;flex-direction:column}
+.trow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.trow:first-child{border-top:0}
+.trow .n{flex:1}
+.trow .n b{display:block;font-size:15px}
+.trow .n span{font-size:12px;color:var(--mute)}
+.sec{font-size:12px;font-weight:700;color:var(--mute);margin-bottom:-4px}
+.feed{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.feed div b{color:var(--ink);font-weight:600}
+.feed time{font-variant-numeric:tabular-nums;color:#5d6577;margin-right:6px}
+.ov{position:absolute;inset:0;z-index:600;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px;background:rgba(8,10,14,.82);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ov.on{display:flex}
+.ov h2{font-size:44px}
+.ov .big{font-family:var(--disp);font-weight:700;font-size:64px;line-height:1}
+.ov p{margin:0;color:var(--mute);max-width:340px}
+/* markers */
+.mk{position:relative;transform:translate(-50%,-50%)}
+.mk .d{width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px rgba(0,0,0,.4)}
+.mk .lb{position:absolute;left:50%;top:-8px;transform:translate(-50%,-100%);white-space:nowrap;font:700 11px Inter;padding:2px 7px;border-radius:8px;background:rgba(10,12,16,.9);border:1px solid var(--line);color:var(--ink)}
+.mk .lb i{font-style:normal;color:var(--mute);font-weight:600;margin-left:4px}
+.mk.me .d{width:20px;height:20px}
+.mk.me::after{content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;border:2px solid currentColor;animation:pulse 2s infinite}
+@keyframes pulse{to{transform:scale(3.2);opacity:0}}
+.mk.ping .d{border-radius:5px;transform:rotate(45deg);width:16px;height:16px}
+.mk.old{opacity:.6}
+.mk.caught .d{background:#666!important}
+.tr{width:8px;height:8px;border-radius:50%;transform:translate(-50%,-50%)}
+</style>
+<section id="game" class="scr">
+  <div id="map"></div>
+  <div class="hud">
+    <div class="tbox"><div class="ph"><span id="phL">HEAD START</span><span id="netG" class="status"></span></div><div class="tm" id="tmV">0:00</div></div>
+    <div class="ring" id="ringBox" aria-label="Next ping"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="#283043" stroke-width="5"/><circle id="ringC" cx="29" cy="29" r="25" fill="none" stroke="#ffd23f" stroke-width="5" stroke-linecap="round" stroke-dasharray="157.08" stroke-dashoffset="0"/></svg><div class="v" id="ringV">--<small>PING</small></div></div>
+  </div>
+  <div class="side" style="top:calc(var(--st) + 92px)">
+    <button class="ibtn" data-act="center" aria-label="Center on me"><svg viewBox="0 0 24 24" fill="none" stroke="#eef1f7" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    <button class="ibtn" data-act="fit" aria-label="Show everyone"><svg viewBox="0 0 24 24" fill="none" stroke="#eef1f7" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button class="ibtn" data-act="layer" aria-label="Satellite view"><svg viewBox="0 0 24 24" fill="none" stroke="#eef1f7" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
+    <button class="ibtn" data-act="pause" aria-label="Safety pause"><svg viewBox="0 0 24 24" fill="#eef1f7"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+  </div>
+  <div class="banner" id="gpsB" style="top:calc(var(--st) + 92px);right:70px"></div>
+  <div class="banner" id="warnB" style="top:calc(var(--st) + 92px);right:70px"></div>
+  <div class="sheet" id="sheet"><div class="grab" data-act="sheet"><span></span></div><div class="sbody" id="sbody"></div></div>
+  <div class="ov" id="ovHead"></div>
+  <div class="ov" id="ovPause"></div>
+</section>
+
+<!-- RESULTS -->
+<style>
+#over{overflow-y:auto;padding:calc(var(--st) + 24px) 18px calc(var(--sb) + 24px)}
+#over .in{max-width:560px;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:16px}
+.win{border-radius:22px;padding:28px 20px;text-align:center}
+.win h2{font-size:46px}
+.win p{margin:8px 0 0;font-weight:600;opacity:.85}
+.win.runners{background:var(--run);color:#04202b}
+.win.hunters{background:var(--hunt);color:#fff}
+.win.admin{background:var(--panel2);border:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.stats b{display:block;font-family:var(--disp);font-size:26px}
+.stats span{font-size:12px;color:var(--mute)}
+</style>
+<section id="over" class="scr"><div class="in" id="overIn"></div></section>
+
+<!-- modal + toasts -->
+<style>
+#modal{position:fixed;inset:0;z-index:2000;background:rgba(5,6,9,.7);display:none;align-items:flex-end;justify-content:center;padding:16px 16px calc(var(--sb) + 16px)}
+#modal.on{display:flex}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:20px;width:100%;max-width:440px;display:flex;flex-direction:column;gap:12px}
+#modal h3{font-size:24px}
+#modal p{margin:0;color:var(--mute)}
+#toasts{position:fixed;left:0;right:0;top:calc(var(--st) + 96px);z-index:1500;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;padding:0 70px 0 12px}
+.toast{background:#e9edf5;color:#0a0c10;font-weight:600;font-size:14px;padding:9px 14px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.4);animation:tin .2s ease-out;max-width:100%}
+.toast.hunt{background:var(--hunt);color:#fff}.toast.run{background:var(--run);color:#04202b}.toast.ping{background:var(--ping);color:#14120a}
+@keyframes tin{from{transform:translateY(-8px);opacity:0}}
+</style>
+<div id="modal" role="dialog" aria-modal="true"><div class="box" id="mbox"></div></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+/* ---------- basics ---------- */
+const Q = new URLSearchParams(location.search), DEV = Q.has('dev');
+const BUILD = 2;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now = () => Date.now();
+const rand = (n, a='abcdefghijkmnpqrstuvwxyz23456789') => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => a[x % a.length]).join('');
+const CODE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const COLORS = ['#ffd23f','#ff8a3d','#c77dff','#4ade80','#f472b6','#60a5fa','#facc15','#34d399','#fb7185','#a3e635'];
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('pinged:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('pinged:' + k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem('pinged:' + k); } catch (e) {} }
+};
+function dist(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lng - a.lng) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+function move(lat, lng, dx, dy) { return [lat + dy / 111320, lng + dx / (111320 * Math.cos(lat * Math.PI / 180))]; }
+function stepToward(p, t, m) { const d = dist(p, t); if (d <= m || d === 0) return { lat: t.lat, lng: t.lng };
+  const f = m / d; return { lat: p.lat + (t.lat - p.lat) * f, lng: p.lng + (t.lng - p.lng) * f }; }
+const fmt = ms => { ms = Math.max(0, Math.round(ms / 1000)); const h = Math.floor(ms / 3600), m = Math.floor(ms % 3600 / 60), s = ms % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+const fmtD = m => m == null ? '—' : m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km';
+const ago = t => { const s = Math.max(0, Math.round((now() - t) / 1000)); return s < 60 ? s + 's ago' : Math.floor(s / 60) + 'm ' + (s % 60) + 's ago'; };
+const durL = ms => ms < 60000 ? (ms / 1000) + 's' : (ms / 60000) + ' min';
+
+/* ---------- transport: a live connection to this site's own Pinged server ---------- */
+class WsBus {
+  constructor(code, create) { this.code = code; this.create = create; this.ws = null; this.q = []; this.dead = false; this.tries = 0; this.welcomed = false; this.name = 'Pinged'; }
+  url() { return location.origin.replace(/^http/, 'ws') + '/api/room/' + this.code + '/ws'; }
+  connect() { return new Promise((res, rej) => { this.res = res; this.rej = rej; this.open(); }); }
+  open() {
+    this.onStatus(this.tries ? 'reconnecting' : 'connecting');
+    let ws; try { ws = new WebSocket(this.url()); } catch (e) { return this.retry(); }
+    this.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', id: me.id, name: me.name, create: this.create && !this.welcomed, build: BUILD }));
+    ws.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.t === 'welcome') {
+        this.welcomed = true; this.tries = 0; this.onStatus('online');
+        if (m.name && m.name !== me.name) { me.name = m.name; store.set('name', m.name); $('#nm').value = m.name; }
+        for (const [sub, o] of m.retained) this.onMsg(sub, o);
+        const q = this.q; this.q = []; q.forEach(x => ws.send(x));
+        if (m.notice && m.notice !== S.seenNotice) { S.seenNotice = m.notice; notice(m.notice); }
+        if (this.res) { this.res(); this.res = this.rej = null; }
+        return;
+      }
+      if (m.t === 'm') return this.onMsg(m.s, m.o);
+      if (m.t === 'notice') return notice(m.text);
+      if (m.t === 'rename') { me.name = m.name; store.set('name', m.name); $('#nm').value = m.name; pubMe(); toast('An admin changed your name to ' + m.name); return; }
+      if (m.t === 'kicked') { this.dead = true; return fatal('kicked', m.msg); }
+      if (m.t === 'err') { this.dead = true; if (this.rej) { const r = this.rej; this.rej = this.res = null; r({ code: m.code, msg: m.msg }); } else fatal(m.code, m.msg); }
+    };
+    ws.onclose = () => { if (this.ws !== ws) return; this.ws = null; if (!this.dead) this.retry(); };
+    ws.onerror = () => {};
+  }
+  retry() {
+    this.tries++; this.onStatus(this.tries > 3 ? 'offline' : 'reconnecting');
+    if (this.rej && !this.welcomed && this.tries >= 4) { const r = this.rej; this.rej = this.res = null; this.dead = true; r({ code: 'net', msg: "Can't reach the Pinged server. Check your signal and try again." }); return; }
+    clearTimeout(this.rt); this.rt = setTimeout(() => { if (!this.dead) this.open(); }, Math.min(10000, 700 * this.tries));
+  }
+  raw(o) { const s = JSON.stringify(o); if (this.ws && this.ws.readyState === 1 && this.welcomed) this.ws.send(s); else { this.q.push(s); if (this.q.length > 60) this.q.shift(); } }
+  pub(sub, obj, retain) { this.raw({ t: 'pub', sub, obj, r: retain ? 1 : 0 }); }
+  clear(sub) { this.raw({ t: 'clr', sub }); }
+  close() { this.dead = true; clearTimeout(this.rt); const ws = this.ws; this.ws = null; if (ws) setTimeout(() => { try { ws.close(); } catch (e) {} }, 300); }
+}
+class LocalBus {
+  constructor() { this.name = 'Practice'; }
+  connect() { this.onStatus('online'); return Promise.resolve(); }
+  pub(sub, obj) { const o = JSON.parse(JSON.stringify(obj)); setTimeout(() => this.onMsg && this.onMsg(sub, o), 0); }
+  clear(sub) { setTimeout(() => this.onMsg && this.onMsg(sub, null), 0); }
+  close() { this.onMsg = null; }
+}
+
+/* ---------- state ---------- */
+const S = { scr: 'home', code: null, bus: null, cfg: null, P: {}, locs: {}, pings: {}, feed: [], loc: null, gpsErr: null, practice: false,
+  lastK: -99, ghostK: null, decoyK: null, net: 'offline', mk: {}, sat: false, scan: null, pendingTag: null, firstFix: true, lastLocPub: 0, warned: -1, band: 0, lastZonePing: 0, phase: null };
+const me = { id: store.get('id', null) || rand(10), name: store.get('name', ''), role: 'runner', status: 'active', color: COLORS[0], used: {}, dist: 0 };
+store.set('id', me.id);
+me.color = COLORS[parseInt(me.id.slice(0, 4), 36) % COLORS.length];
+
+const cfg = () => S.cfg || {};
+function gt() { const c = cfg(); if (!c.startAt) return 0; if (c.state === 'over' && c.endT != null) return c.endT; return (c.pausedAt || now()) - c.startAt - (c.pauseTotal || 0); }
+const inGameP = p => p && cfg().startAt && p.g === cfg().startAt;
+const players = () => Object.values(S.P).filter(p => cfg().state === 'lobby' || inGameP(p));
+const activeRunners = () => players().filter(p => p.role === 'runner' && p.status === 'active');
+const online = p => p.id === me.id || p.bot || now() - (p.lastSeen || 0) < 50000;
+function ph() {
+  const c = cfg(); if (!S.cfg) return { p: 'none' };
+  if (c.state === 'lobby') return { p: 'lobby' };
+  const t = gt();
+  if (c.state === 'over') return { p: 'over', t, winner: c.winner };
+  if (t < 0) return { p: 'count', t, left: -t };
+  const act = activeRunners().length, tot = players().filter(p => p.startRole === 'runner').length;
+  if (t >= c.head && tot > 0 && act === 0) return { p: 'over', t, winner: 'hunters' };
+  if (t >= c.head + c.dur) return { p: 'over', t, winner: act > 0 ? 'runners' : 'hunters' };
+  if (t < c.head) return { p: 'head', t, left: c.head - t };
+  const ht = t - c.head, k = Math.floor(ht / c.ping);
+  return { p: 'hunt', t, k, left: c.head + c.dur - t, next: c.ping - (ht % c.ping) };
+}
+const view = () => me.role === 'hunter' ? 'hunter' : me.status === 'caught' ? 'spec' : 'runner';
+
+/* ---------- audio + haptics ---------- */
+let AC = null;
+function audioOn() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume && AC.resume(); } catch (e) {} }
+function beep(f = 880, d = .12, type = 'sine', when = 0, vol = .2) { if (!AC) return; try { const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
+  const t0 = AC.currentTime + when; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + d); o.connect(g); g.connect(AC.destination); o.start(t0); o.stop(t0 + d + .02); } catch (e) {} }
+const sfx = { ping() { beep(1320, .1); beep(1760, .18, 'sine', .12); }, warn() { beep(660, .08, 'square', 0, .08); beep(660, .08, 'square', .18, .08); },
+  heart() { beep(70, .12, 'sine', 0, .5); beep(60, .14, 'sine', .16, .4); }, bad() { beep(220, .3, 'sawtooth', 0, .12); }, good() { beep(523, .1); beep(659, .1, 'sine', .1); beep(784, .2, 'sine', .2); } };
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+/* ---------- UI helpers ---------- */
+function show(id) { if (id === 'over' || id === 'home') $('#toasts').innerHTML = ''; document.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.id === id)); S.scr = id;
+  if (id === 'game') { initMap(); setTimeout(() => { if (S.map) { S.map.invalidateSize(); centerMe(); } }, 80); }
+  if (id === 'lobby') { initLmap(); setTimeout(() => S.lmap && S.lmap.invalidateSize(), 50); } }
+function toast(msg, cls = '', ms = 3200) { const d = document.createElement('div'); d.className = 'toast ' + cls; d.textContent = msg; $('#toasts').append(d);
+  setTimeout(() => d.remove(), ms); while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove(); }
+function feed(html, cls) { S.feed.unshift({ t: gt(), html }); S.feed.length = Math.min(S.feed.length, 40); dirty(); }
+let mFns = [];
+function modal(title, body, btns) { mFns = btns.map(b => b.fn);
+  $('#mbox').innerHTML = `<h3>${esc(title)}</h3>${body ? `<p>${body}</p>` : ''}` + btns.map((b, i) => `<button class="btn ${b.cls || ''}" data-act="m" data-i="${i}">${esc(b.label)}</button>`).join('');
+  $('#modal').classList.add('on'); }
+const closeModal = () => $('#modal').classList.remove('on');
+function netStatus(s) { S.net = s; const t = { online: 'Online', connecting: 'Connecting…', reconnecting: 'Reconnecting…', offline: 'No connection' }[s] || s;
+  const html = `<span class="dot ${s === 'online' ? '' : 'off'}"></span>${t}`; $('#netS').innerHTML = html; $('#netG').innerHTML = s === 'online' ? '' : html; }
+
+/* ---------- home ---------- */
+$('#nm').value = me.name;
+if (/^#[A-Za-z0-9]{6}$/.test(location.hash)) $('#jc').value = location.hash.slice(1).toUpperCase();
+if (store.get('last', null)) $('#rejoinBtn').hidden = false, $('#rejoinBtn').textContent = 'Rejoin ' + store.get('last');
+function needName() { const n = $('#nm').value.trim().slice(0, 16); if (!n) { $('#nm').focus(); toast('Enter your name first', 'hunt'); return false; } me.name = n; store.set('name', n); return true; }
+
+const newCode = () => { let c = ''; for (let i = 0; i < 6; i++) c += CODE_ABC[crypto.getRandomValues(new Uint8Array(1))[0] % CODE_ABC.length]; return c; };
+async function enterRoom(code, create, tries = 0) {
+  S.code = code; S.P = {}; S.locs = {}; S.pings = {}; S.feed = []; S.cfg = null; S.practice = false; S.phase = null;
+  $('#lcode').textContent = code;
+  modal('Connecting…', create ? 'Setting up your game' : 'Joining game ' + esc(code), []);
+  const bus = new WsBus(code, create); S.bus = bus; bus.onStatus = netStatus; bus.onMsg = onMsg;
+  try { await bus.connect(); }
+  catch (e) {
+    closeModal(); S.bus = null; S.code = null;
+    if (e.code === 'taken' && create && tries < 5) return enterRoom(newCode(), true, tries + 1);
+    if (e.code === 'nogame') { store.del('last'); $('#rejoinBtn').hidden = true; }
+    return fatal(e.code, e.msg, true);
+  }
+  history.replaceState(null, '', '#' + code);
+  if (create) {
+    S.cfg = { host: me.id, state: 'lobby', mode: 'classic', ping: 120000, head: 120000, dur: 1800000, fuzzy: false, abil: true, zone: null, startAt: 0, pausedAt: null, pauseTotal: 0, v: 1 };
+    bus.pub('cfg', S.cfg, true);
+  }
+  const saved = S.P[me.id];
+  if (saved) for (const k of ['role', 'status', 'used', 'dist', 'startRole', 'caughtAt', 'caughtBy', 'g', 'infected']) if (k in saved) me[k] = saved[k];
+  store.set('last', code); closeModal();
+  startGPS(); pubMe(); routeByState(true);
+  clearInterval(S.hb); S.hb = setInterval(pubMe, 15000);
+}
+const FATAL_T = { kicked: 'Removed from game', banned: 'Banned', closed: 'Game closed', maint: 'Down for an update', nogame: 'Game not found', taken: 'Try again', net: 'No connection', bad: 'Something went wrong' };
+function fatal(code, msg, early) {
+  if (!early) leave(true);
+  modal(FATAL_T[code] || 'Disconnected', esc(msg || 'You were disconnected.'), [{ label: 'OK', cls: 'pri' }]);
+}
+function notice(text) { buzz([100, 60, 100]); feed('📢 ' + esc(text)); modal('Message from Pinged', esc(text), [{ label: 'Got it', cls: 'pri' }]); }
+function feedbackBox() {
+  modal('Send feedback', 'Bugs, ideas, anything. It goes straight to the person who runs Pinged.<textarea id="fbT" class="inp" maxlength="1000" placeholder="What should we fix or add?" style="margin-top:12px"></textarea>', [
+    { label: 'Send', cls: 'pri', fn: async () => { const text = ($('#fbT').value || '').trim(); if (text.length < 3) return toast('Write a bit more', 'hunt');
+      try { const r = await fetch('/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: me.id, name: me.name, text, page: S.scr }) });
+        const j = await r.json().catch(() => ({})); toast(r.ok ? 'Thanks! Feedback sent.' : (j.error || 'Could not send'), r.ok ? 'run' : 'hunt'); } catch (e) { toast('Could not send — no connection', 'hunt'); } } },
+    { label: 'Cancel' }]);
+  setTimeout(() => $('#fbT') && $('#fbT').focus(), 50);
+}
+async function loadStatus() {
+  try { const r = await fetch('/api/status', { cache: 'no-store' }); if (!r.ok) throw 0; const j = await r.json(); S.status = j;
+    const b = $('#homeB'); const msg = j.maint ? (j.maintMsg || 'Pinged is getting an update. New games are paused for a few minutes.') : j.announce;
+    b.textContent = msg || ''; b.hidden = !msg; b.classList.toggle('warn', !!j.maint);
+  } catch (e) { const b = $('#homeB'); b.textContent = "Can't reach the Pinged server right now. Practice mode still works."; b.classList.add('warn'); b.hidden = false; }
+}
+loadStatus(); setInterval(() => { if (S.scr === 'home') loadStatus(); }, 60000);
+let eggN = 0, eggT = 0;
+$('#egg').addEventListener('click', e => { e.stopPropagation(); const t = now(); eggN = t - eggT < 1500 ? eggN + 1 : 1; eggT = t; if (eggN >= 5) { eggN = 0; location.href = '/admin'; } });
+function pubMe() { me.lastSeen = now(); me.name = me.name || 'Player'; S.P[me.id] = { ...me }; if (S.bus) S.bus.pub('p/' + me.id, me, true); dirty(); }
+function setCfg(patch) { S.cfg = { ...cfg(), ...patch, v: (cfg().v || 0) + 1 }; S.bus.pub('cfg', S.cfg, true); onCfg(); }
+const isHost = () => cfg().host === me.id;
+
+/* ---------- messages ---------- */
+function onMsg(sub, o) {
+  const [kind, id] = sub.split('/');
+  if (kind === 'cfg') { if (o && (!S.cfg || (o.v || 0) >= (S.cfg.v || 0) || o.startAt !== S.cfg.startAt)) { S.cfg = o; onCfg(); } return; }
+  if (kind === 'p') { if (!o) { delete S.P[id]; dirty(); return; }
+    const isNew = !S.P[id]; if (id === me.id && S.P[id] && (o.lastSeen || 0) < (S.P[id].lastSeen || 0)) return; S.P[id] = o;
+    if (isNew && id !== me.id && S.scr !== 'home' && online(o)) feed(`<b>${esc(o.name)}</b> joined`);
+    dirty(); return; }
+  if (kind === 'loc') { if (o) S.locs[id] = o; return; }
+  if (kind === 'ping') { if (!o) { delete S.pings[id]; dirty(); return; } if (!inGameP(o)) return; onPing(id, o); return; }
+  if (kind === 'ev') { if (o && (!o.g || o.g === cfg().startAt)) onEv(o); }
+}
+function onPing(id, o) {
+  const arr = S.pings[id] = (S.pings[id] || []).filter(x => x.g === o.g);
+  if (arr.some(x => x.t === o.t)) return;
+  arr.push(o); arr.sort((a, b) => a.t - b.t); if (arr.length > 6) arr.shift();
+  const p = S.P[id]; if (id !== me.id && p && now() - o.t < 20000) {
+    if (view() !== 'runner') { const why = o.why === 'radar' ? ' (radar)' : o.why === 'zone' ? ' (left the zone!)' : '';
+      if (o.ghost) feed(`<b>${esc(p.name)}</b> went ghost — no signal`); else feed(`<b>${esc(p.name)}</b> pinged${why}`);
+      if (!S.pingSoundAt || now() - S.pingSoundAt > 1500) { sfx.ping(); buzz(60); S.pingSoundAt = now(); } }
+  }
+  dirty();
+}
+function onEv(e) {
+  const P = S.P, nm = id => esc((P[id] || {}).name || (id === me.id ? me.name : 'Someone'));
+  if (e.type === 'tag' && e.to === me.id && view() === 'runner' && S.pendingTag !== e.from) {
+    S.pendingTag = e.from; sfx.bad(); buzz([300, 100, 300]);
+    modal('Tagged?', `<b>${nm(e.from)}</b> says they tagged you. Be honest!`, [
+      { label: "Yeah, I'm caught", cls: 'hunt', fn: () => { S.pendingTag = null; getCaught(e.from); } },
+      { label: 'No, they missed', fn: () => { S.pendingTag = null; S.bus.pub('ev', { type: 'tagNo', from: me.id, to: e.from, g: cfg().startAt }); } }]);
+    return;
+  }
+  if (e.type === 'tagNo' && e.to === me.id) { toast(`${(P[e.from] || {}).name || 'Runner'} says you missed`, 'hunt'); return; }
+  if (e.type === 'caught') { const by = e.by ? ` by <b>${nm(e.by)}</b>` : ''; feed(`<b>${nm(e.id)}</b> was caught${by}`);
+    if (e.id !== me.id) { toast(`${(P[e.id] || {}).name || 'A runner'} was caught!`, 'hunt'); view() === 'runner' ? sfx.bad() : sfx.good(); } return; }
+  if (e.type === 'radar') { feed(`<b>${nm(e.from)}</b> used Radar`); if (view() === 'runner') { toast('RADAR! Hunters just pinged you', 'hunt'); doPing('radar'); } return; }
+  if (e.type === 'scan') { if (view() === 'runner' && S.loc) S.bus.pub('ev', { type: 'scanR', sid: e.sid, from: me.id, inr: dist(S.loc, e) <= 200, g: cfg().startAt });
+    if (view() === 'runner') feed(`<b>${nm(e.from)}</b> scanned nearby`); return; }
+  if (e.type === 'scanR' && S.scan && e.sid === S.scan.sid && e.inr && !S.scan.got.includes(e.from)) { S.scan.got.push(e.from); return; }
+  if (e.type === 'pause') { feed(`<b>${nm(e.by)}</b> called a safety pause`); return; }
+  if (e.type === 'resume') { feed(`<b>${nm(e.by)}</b> resumed the game`); return; }
+  if (practiceEv) practiceEv(e);
+}
+
+/* ---------- config / state routing ---------- */
+function onCfg() {
+  const c = cfg();
+  if (c.assign && c.assignV && c.assignV !== S.assignV && c.assign[me.id]) { S.assignV = c.assignV; if (me.role !== c.assign[me.id]) { me.role = c.assign[me.id]; pubMe(); } }
+  routeByState(false); dirty();
+}
+function routeByState(first) {
+  const c = cfg(); if (!S.code) return;
+  if (c.state === 'lobby') {
+    if (me.g) { me.role = me.startRole || me.role; me.status = 'active'; me.g = 0; me.infected = false; pubMe(); }
+    if (S.scr !== 'lobby') show('lobby'); return;
+  }
+  if (c.state === 'live' || c.state === 'over') {
+    if (me.g !== c.startAt) { me.g = c.startAt; me.status = 'active'; me.used = {}; me.dist = 0; me.startRole = me.role; me.caughtAt = null; me.caughtBy = null; me.infected = false;
+      S.lastK = -99; S.ghostK = S.decoyK = null; S.feed = []; S.pings = {}; S.warned = -1; pubMe(); if (!first) feed('Game started');  show('game'); }
+    if (S.scr !== 'game' && S.scr !== 'over') show('game');
+    wake();
+  }
+}
+
+/* ---------- GPS ---------- */
+function startGPS() {
+  if (S.watch != null) return;
+  if (!navigator.geolocation) { S.gpsErr = 9; return; }
+  S.watch = navigator.geolocation.watchPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false),
+    e => { S.gpsErr = e.code; dirty(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 25000 });
+}
+function onPos(lat, lng, acc, sim) {
+  if (S.sim && !sim) return;
+  const prev = S.loc; S.loc = { lat, lng, acc, t: now() }; S.gpsErr = null;
+  if (prev && me.g && ph().p !== 'lobby' && (acc || 0) < 40) { const d = dist(prev, S.loc); if (d > 2 && d < 200) me.dist += d; }
+  if (S.map && S.firstFix) { S.firstFix = false; syncMe(); centerMe(17); }
+  syncMe();
+}
+setInterval(() => { // tap-to-walk (practice/dev)
+  if (!S.sim || !S.walkTo || !S.loc) return; const n = stepToward(S.loc, S.walkTo, 0.9); onPos(n.lat, n.lng, 5, true);
+  if (dist(n, S.walkTo) < .5) S.walkTo = null; }, 250);
+let WL = null;
+async function wake() { try { if (!WL && navigator.wakeLock) { WL = await navigator.wakeLock.request('screen'); WL.addEventListener('release', () => WL = null); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (S.scr === 'game') wake(); if (S.code && !S.practice) pubMe(); } });
+
+/* ---------- maps ---------- */
+const TILES = { dark: ['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', '&copy; OpenStreetMap &copy; CARTO'],
+  sat: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Imagery &copy; Esri'] };
+function initMap() {
+  if (S.map || typeof L === 'undefined') return;
+  S.map = L.map('map', { zoomControl: false, attributionControl: true }).setView(S.loc ? [S.loc.lat, S.loc.lng] : [27.95, -82.46], S.loc ? 17 : 13);
+  if (S.loc) S.firstFix = false;
+  S.tile = L.tileLayer(TILES.dark[0], { maxZoom: 20, maxNativeZoom: 19, attribution: TILES.dark[1] }).addTo(S.map);
+  S.map.on('click', e => { if (S.practice || DEV) { S.sim = true; if (!S.loc) S.loc = { lat: e.latlng.lat, lng: e.latlng.lng, acc: 5, t: now() }; S.walkTo = { lat: e.latlng.lat, lng: e.latlng.lng }; } });
+  syncMap();
+}
+function initLmap() {
+  if (S.lmap || typeof L === 'undefined' || !document.getElementById('lmap')) return;
+  S.lmap = L.map('lmap', { zoomControl: false, attributionControl: false, dragging: true }).setView(S.loc ? [S.loc.lat, S.loc.lng] : [27.95, -82.46], 15);
+  L.tileLayer(TILES.dark[0], { maxZoom: 19 }).addTo(S.lmap);
+}
+function divMk(cls, color, label, sub) {
+  return L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="mk ${cls}" style="color:${color}"><div class="d" style="background:${color}"></div>${label ? `<div class="lb">${esc(label)}${sub != null ? `<i>${esc(sub)}</i>` : ''}</div>` : ''}</div>` });
+}
+function upsert(key, make, update) { let m = S.mk[key]; if (!m) { m = S.mk[key] = make(); m.addTo(S.map); } else if (update) update(m); m._seen = true; return m; }
+function syncMe() {
+  if (!S.map || !S.loc) return; const col = view() === 'hunter' ? 'var(--hunt)' : view() === 'spec' ? '#888' : 'var(--run)';
+  const ll = [S.loc.lat, S.loc.lng];
+  const sig = col; let m = S.mk.me;
+  if (!m || m._sig !== sig) { if (m) m.remove(); m = S.mk.me = L.marker(ll, { icon: divMk('me', col, 'You'), zIndexOffset: 1000, interactive: false }).addTo(S.map); m._sig = sig; }
+  m.setLatLng(ll); m._seen = true;
+}
+function syncMap() {
+  if (!S.map) return; const c = cfg(), v = view(), P = ph();
+  for (const k in S.mk) S.mk[k]._seen = false;
+  syncMe();
+  if (c.zone) upsert('zone', () => L.circle([c.zone.lat, c.zone.lng], { radius: c.zone.r, color: '#ffd23f', weight: 2, dashArray: '8 8', fill: true, fillOpacity: .03, interactive: false }),
+    m => { m.setLatLng([c.zone.lat, c.zone.lng]); m.setRadius(c.zone.r); });
+  if (P.p !== 'lobby') {
+    for (const p of players()) {
+      if (p.id === me.id) continue;
+      // hunters' live positions: visible to hunters & spectators only
+      if (p.role === 'hunter' && v !== 'runner') { const l = S.locs[p.id];
+        if (l && l.g === c.startAt && now() - l.t < 60000) { const key = 'h:' + p.id, ll = [l.lat, l.lng];
+          upsert(key, () => { const m = L.marker(ll, { icon: divMk('', 'var(--hunt)', p.name), interactive: false }); m._n = p.name; return m; }, m => m.setLatLng(ll)); } }
+      // runner pings: hunters & spectators see all; runners see teammates
+      if (p.startRole === 'runner' || p.role === 'runner') {
+        const arr = (S.pings[p.id] || []).filter(x => !x.ghost && !x.nofix && x.lat != null); if (!arr.length) continue;
+        if (p.role === 'hunter') continue; // infected: now a hunter
+        const last = arr[arr.length - 1], ll = [last.lat, last.lng], caught = p.status === 'caught';
+        const key = 'p:' + p.id, col = caught ? '#777' : 'var(--run)';
+        const m = upsert(key, () => { const m = L.marker(ll, { icon: divMk('ping' + (caught ? ' caught' : ''), col, p.name, ago(last.t)) }); m._t = last.t; m._c = caught; return m; },
+          m => { if (m._t !== last.t || m._c !== caught) { m.setLatLng(ll); m.setIcon(divMk('ping' + (caught ? ' caught' : ''), col, p.name, ago(last.t))); m._t = last.t; m._c = caught; }
+            else { const el = m.getElement(); const i = el && el.querySelector('.lb i'); if (i) i.textContent = ago(last.t); } });
+        m.on && !m._b && (m._b = 1, m.on('click', () => focusPlayer(p.id)));
+        if (last.r) upsert('f:' + p.id, () => L.circle(ll, { radius: last.r, color: '#3ad1ff', weight: 1, fillOpacity: .12, interactive: false }), m => { m.setLatLng(ll); m.setRadius(last.r); });
+        if (arr.length > 1) { const pts = arr.map(x => [x.lat, x.lng]);
+          upsert('t:' + p.id, () => L.polyline(pts, { color: '#3ad1ff', weight: 2, opacity: .45, dashArray: '4 6', interactive: false }), m => m.setLatLngs(pts));
+          arr.slice(0, -1).forEach((x, i) => upsert('td:' + p.id + ':' + x.t, () => L.circleMarker([x.lat, x.lng], { radius: 4, color: '#3ad1ff', weight: 0, fillOpacity: .25 + .1 * i, interactive: false }))); }
+      }
+    }
+  }
+  for (const k in S.mk) if (!S.mk[k]._seen) { S.mk[k].remove(); delete S.mk[k]; }
+}
+function sheetH() { const e = $('#sheet'); return e ? e.offsetHeight : 0; }
+function centerMe(z) { if (!S.map || !S.loc) return; S.map.setView([S.loc.lat, S.loc.lng], z || Math.max(17, S.map.getZoom()), { animate: false }); S.map.panBy([0, (sheetH() - 90) / 2], { animate: false }); }
+function fitAll() { if (!S.map) return; const pts = Object.values(S.mk).filter(m => m.getLatLng).map(m => m.getLatLng()); if (pts.length < 2) return centerMe();
+  S.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 120], paddingBottomRight: [80, sheetH() + 30], maxZoom: 18 }); }
+function focusPlayer(id) { const a = (S.pings[id] || []).filter(x => x.lat != null); const l = a[a.length - 1]; if (l && S.map) S.map.setView([l.lat, l.lng], Math.max(S.map.getZoom(), 17)); }
+
+/* ---------- lobby render ---------- */
+const OPT = {
+  ping: [[60000, '1 min'], [120000, '2 min'], [180000, '3 min'], [300000, '5 min'], [600000, '10 min']],
+  head: [[30000, '30s'], [60000, '1 min'], [120000, '2 min'], [180000, '3 min'], [300000, '5 min']],
+  dur: [[600000, '10m'], [1200000, '20m'], [1800000, '30m'], [2700000, '45m'], [3600000, '1h'], [5400000, '1.5h']],
+  mode: [['classic', 'Classic'], ['infection', 'Infection']],
+  fuzzy: [[false, 'Exact'], [true, 'Fuzzy']], abil: [[true, 'On'], [false, 'Off']],
+  zone: [[0, 'None'], [250, '250 m'], [500, '500 m'], [1000, '1 km'], [2000, '2 km']]
+};
+if (DEV) { OPT.ping.unshift([15000, '15s'], [30000, '30s']); OPT.head.unshift([8000, '8s']); OPT.dur.unshift([90000, '1.5m'], [180000, '3m']); }
+const HELP = { mode: { classic: 'Caught runners are out and watch the map.', infection: 'Caught runners turn into hunters.' },
+  fuzzy: { false: 'Pings show the exact spot.', true: 'Pings show a circle that shrinks as the game goes on.' },
+  abil: { true: 'Runners get Ghost + Decoy. Hunters get Radar + Scan. One use each.', false: 'Pure manhunt, no powers.' } };
+function renderLobby() {
+  const c = cfg(), host = isHost(), list = players().sort((a, b) => (a.role > b.role ? 1 : -1));
+  document.querySelectorAll('.rolepick button').forEach(b => b.classList.toggle('sel', b.dataset.v === me.role));
+  const nr = list.filter(p => p.role === 'runner').length, nh = list.length - nr;
+  $('#pcount').textContent = `Players · ${nr} runner${nr === 1 ? '' : 's'}, ${nh} hunter${nh === 1 ? '' : 's'}`;
+  $('#plist').innerHTML = list.map(p => `<div class="prow"><div class="av" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</div>
+    <div class="n">${esc(p.name)}${p.id === me.id ? '<small>you</small>' : ''}${p.id === c.host ? '<small>host</small>' : ''}</div>
+    <span class="pill ${p.role === 'hunter' ? 'hunt' : 'run'}">${p.role === 'hunter' ? 'Hunter' : 'Runner'}</span><span class="dot ${online(p) ? '' : 'off'}"></span></div>`).join('');
+  $('#shufBtn').hidden = !host || list.length < 2;
+  const hostP = S.P[c.host]; const hostGone = !host && (!hostP || !online(hostP));
+  $('#hostNote').innerHTML = host ? 'You are the host' : hostGone ? '<button class="btn sm" data-act="takehost">Host left — take over</button>' : 'Host sets the rules';
+  const seg = (k, val) => `<div class="seg ${host ? '' : 'ro'}">${OPT[k].map(([v, l]) => `<button data-act="set" data-k="${k}" data-v="${v}" class="${String(v) === String(val) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
+  const zr = c.zone ? c.zone.r : 0;
+  $('#sets').innerHTML = `
+    <div class="set"><div class="lbl">Game mode</div>${seg('mode', c.mode)}<div class="mute" style="font-size:13px">${HELP.mode[c.mode]}</div></div>
+    <div class="set"><div class="lbl">Ping every</div>${seg('ping', c.ping)}</div>
+    <div class="set"><div class="lbl">Runner head start</div>${seg('head', c.head)}</div>
+    <div class="set"><div class="lbl">Game length</div>${seg('dur', c.dur)}</div>
+    <div class="set"><div class="lbl">Ping style</div>${seg('fuzzy', !!c.fuzzy)}<div class="mute" style="font-size:13px">${HELP.fuzzy[!!c.fuzzy]}</div></div>
+    <div class="set"><div class="lbl">Abilities</div>${seg('abil', c.abil !== false)}<div class="mute" style="font-size:13px">${HELP.abil[c.abil !== false]}</div></div>
+    <div class="set"><div class="lbl"><span>Boundary</span>${host && zr ? '<button class="btn sm ghost" data-act="zonehere" style="min-height:28px;padding:0 8px">Re-center on me</button>' : ''}</div>${seg('zone', zr)}
+      <div class="mute" style="font-size:13px">${zr ? 'Runners who leave the circle get pinged instantly.' : 'No boundary. Agree on one out loud.'}</div><div id="lmap"></div></div>`;
+  // the lobby map element was re-created: rebuild map instance
+  if (S.lmap) { S.lmap.remove(); S.lmap = null; } initLmap();
+  if (S.lmap) { if (c.zone) { const z = L.circle([c.zone.lat, c.zone.lng], { radius: c.zone.r, color: '#ffd23f', weight: 2, dashArray: '8 8', fillOpacity: .06 }).addTo(S.lmap); S.lmap.fitBounds(z.getBounds(), { padding: [10, 10] }); }
+    else if (S.loc) S.lmap.setView([S.loc.lat, S.loc.lng], 15);
+    if (S.loc) L.circleMarker([S.loc.lat, S.loc.lng], { radius: 7, color: '#fff', weight: 3, fillColor: me.role === 'hunter' ? '#ff3b55' : '#3ad1ff', fillOpacity: 1 }).addTo(S.lmap); }
+  const okStart = (nr >= 1 && nh >= 1) || DEV;
+  $('#startBtn').hidden = !host; $('#startBtn').disabled = !okStart;
+  $('#dockNote').textContent = host ? (okStart ? `Everyone ready? Runners get ${durL(c.head)} to scatter.` : 'Need at least 1 runner and 1 hunter.') : 'Waiting for the host to start…';
+  if (!S.loc && S.gpsErr) $('#dockNote').textContent = 'Location is off — turn it on or you can\'t be tracked.';
+}
+
+/* ---------- game render ---------- */
+let D = false; const dirty = () => { if (!D) { D = true; requestAnimationFrame(render); } };
+function render() {
+  D = false;
+  if (S.scr === 'lobby') { const sig = JSON.stringify([cfg(), players().map(p => [p.id, p.name, p.role, online(p)]), me.role, !!S.loc, S.gpsErr]); if (sig !== S.lsig) { S.lsig = sig; renderLobby(); } }
+  if (S.scr === 'game') { renderSheet(); syncMap(); }
+}
+function renderSheet() {
+  const v = view(), c = cfg(), P = ph(), A = c.abil !== false;
+  const lastMine = (S.pings[me.id] || []).slice(-1)[0];
+  let h = '';
+  const rl = v === 'hunter' ? `<span style="color:var(--hunt)">Hunter</span>${me.infected ? ' <span class="pill dead">infected</span>' : ''}` : v === 'spec' ? '<span class="mute">Caught — spectating</span>' : '<span style="color:var(--run)">Runner</span>';
+  h += `<div class="mehead"><div class="rl">${rl}</div>${v === 'runner' ? `<button class="btn sm hunt" data-act="caught">I'm caught</button>` : ''}</div>`;
+  if (v === 'runner') {
+    h += `<div class="heart" id="heart"><svg class="hicon" viewBox="0 0 24 24" fill="#ff3b55"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21Z"/></svg><div><div class="hv" id="hv">—</div><div class="hs" id="hs">Hunter proximity</div></div></div>`;
+    h += `<div class="mute" style="font-size:13px" id="myPing">${lastMine ? (lastMine.ghost ? 'Last ping was ghosted' : 'You were last pinged ' + ago(lastMine.t)) : 'Not pinged yet'}</div>`;
+    if (A) h += `<div class="abil"><button data-act="ghost" ${me.used.ghost ? 'disabled' : ''} class="${S.ghostK != null ? 'armed' : ''}"><b>Ghost</b><span>${me.used.ghost ? (S.ghostK != null ? 'Armed for next ping' : 'Used') : 'Hide your next ping'}</span></button>
+      <button data-act="decoy" ${me.used.decoy ? 'disabled' : ''} class="${S.decoyK != null ? 'armed' : ''}"><b>Decoy</b><span>${me.used.decoy ? (S.decoyK != null ? 'Armed for next ping' : 'Used') : 'Next ping lands 150–250 m off'}</span></button></div>`;
+  }
+  if (v === 'hunter' && A) h += `<div class="abil"><button data-act="radar" ${me.used.radar || P.p !== 'hunt' ? 'disabled' : ''}><b>Radar</b><span>${me.used.radar ? 'Used' : 'Ping every runner now'}</span></button>
+      <button data-act="scan" ${me.used.scan || P.p !== 'hunt' ? 'disabled' : ''}><b>Scan</b><span>${me.used.scan ? 'Used' : 'Count runners within 200 m'}</span></button></div>`;
+  const runners = players().filter(p => p.startRole === 'runner' && p.id !== me.id);
+  const hunters = players().filter(p => p.role === 'hunter' && p.id !== me.id);
+  if (runners.length) {
+    h += `<div class="sec">${v === 'runner' ? 'Your team' : 'Runners'}</div><div class="tlist">` + runners.map(p => {
+      const a = S.pings[p.id] || [], l = a[a.length - 1], caught = p.status === 'caught' || p.role === 'hunter';
+      const st = caught ? (p.infected ? 'Infected' : 'Caught') + (p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : '') : !l ? 'No ping yet' : l.ghost ? `Ghosted · <span data-ago="${l.t}">${ago(l.t)}</span>` : l.nofix ? 'No GPS signal' : `Pinged <span data-ago="${l.t}">${ago(l.t)}</span>` + (S.loc && l.lat != null ? ` · <span data-dist="${l.lat},${l.lng}">${fmtD(dist(S.loc, l))}</span>` : '') + (l.r ? ` · ±${l.r} m` : '');
+      return `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n" data-act="focus" data-id="${esc(p.id)}"><b>${esc(p.name)}${online(p) ? '' : ' <span class="pill dead">offline</span>'}</b><span>${st}</span></div>
+        ${v === 'hunter' && !caught && P.p === 'hunt' ? `<button class="btn sm hunt" data-act="tag" data-id="${esc(p.id)}">Tag</button>` : caught ? '<span class="pill dead">out</span>' : ''}</div>`; }).join('') + '</div>';
+  }
+  if (hunters.length && v !== 'runner') h += `<div class="sec">Hunters</div><div class="tlist">` + hunters.map(p => `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}</b><span>${p.infected ? 'Infected runner' : 'Hunter'}${online(p) ? '' : ' · offline'}</span></div></div>`).join('') + '</div>';
+  if (S.feed.length) h += `<div class="sec">Feed</div><div class="feed">` + S.feed.slice(0, 12).map(f => `<div><time>${fmt(Math.max(0, f.t))}</time>${f.html}</div>`).join('') + '</div>';
+  h += `<button class="btn sm ghost" data-act="leave">Leave game</button>`;
+  $('#sbody').innerHTML = h;
+  tickUI();
+}
+
+/* ---------- main tick ---------- */
+function tickUI() {
+  if (S.scr !== 'game') return;
+  const c = cfg(), P = ph(), v = view();
+  const lbl = { count: 'STARTING', head: 'HEAD START', hunt: 'TIME LEFT', over: 'GAME OVER' }[P.p] || '';
+  $('#phL').textContent = (c.pausedAt ? 'PAUSED · ' : '') + lbl;
+  $('#tmV').textContent = P.p === 'count' ? fmt(P.left) : P.p === 'head' ? fmt(P.left) : P.p === 'hunt' ? fmt(P.left) : fmt(P.t);
+  const C = 157.08; let frac = 0, txt = '--';
+  if (P.p === 'hunt') { frac = P.next / c.ping; txt = fmt(P.next); } else if (P.p === 'head') { frac = 1; txt = fmt(P.left); }
+  $('#ringC').setAttribute('stroke-dashoffset', String(C * (1 - frac))); $('#ringC').setAttribute('stroke', P.p === 'hunt' && P.next < 10000 ? '#ff3b55' : '#ffd23f');
+  $('#ringV').innerHTML = `${txt}<small>${P.p === 'head' ? '1ST PING' : 'PING IN'}</small>`;
+  document.querySelectorAll('[data-ago]').forEach(e => e.textContent = ago(+e.dataset.ago));
+  if (S.loc) document.querySelectorAll('[data-dist]').forEach(e => { const [la, ln] = e.dataset.dist.split(','); e.textContent = fmtD(dist(S.loc, { lat: +la, lng: +ln })); });
+  const mp = $('#myPing'), lm = (S.pings[me.id] || []).slice(-1)[0]; if (mp && lm) mp.textContent = lm.ghost ? 'Last ping was ghosted' : 'You were last pinged ' + ago(lm.t);
+  // gps banner
+  const g = $('#gpsB'); const gm = S.gpsErr === 1 ? '<b>Location is blocked.</b> iPhone: Settings → Privacy & Security → Location Services → Safari Websites → While Using. Android: tap the lock icon by the address → Location → Allow. Then reload.'
+    : S.gpsErr === 9 ? 'This browser has no GPS.' : (!S.loc ? 'Finding your location…' : (S.loc.acc > 60 && !S.sim ? `Weak GPS (±${Math.round(S.loc.acc)} m). Step outside for a better signal.` : ''));
+  g.innerHTML = gm; g.classList.toggle('on', !!gm);
+  // overlays
+  const oh = $('#ovHead');
+  if (P.p === 'count') { oh.innerHTML = `<p>Get ready</p><div class="big">${Math.ceil(P.left / 1000)}</div><p>${v === 'hunter' ? 'Hunters wait at base.' : 'Runners: get ready to scatter.'}</p>`; oh.classList.add('on'); }
+  else if (P.p === 'head' && v === 'hunter') { oh.innerHTML = `<h2 style="color:var(--hunt)">STAY PUT</h2><div class="big">${fmt(P.left)}</div><p>Runners are scattering. Cover your eyes. First ping drops when the timer hits zero.</p>`; oh.classList.add('on'); }
+  else oh.classList.remove('on');
+  const op = $('#ovPause');
+  if (c.pausedAt && P.p !== 'over') { const by = S.P[c.pausedBy]; op.innerHTML = `<h2>PAUSED</h2><p>Safety pause${by ? ' by ' + esc(by.name) : ''}. The clock is frozen. Pings are on hold.</p><button class="btn pri" data-act="resume" style="min-width:200px">Resume game</button><button class="btn ghost" data-act="leave">Leave game</button>`; op.classList.add('on'); }
+  else op.classList.remove('on');
+  // heartbeat
+  if (v === 'runner') {
+    let near = Infinity; if (S.loc) for (const p of players()) { if (p.role !== 'hunter' || p.id === me.id) continue; const l = S.locs[p.id]; if (l && l.g === c.startAt && now() - l.t < 30000) near = Math.min(near, dist(S.loc, l)); }
+    const band = near < 50 ? 3 : near < 100 ? 2 : near < 200 ? 1 : 0, hb = $('#heart');
+    if (hb) { hb.className = 'heart' + (band ? ' l' + band : ''); $('#hv').textContent = ['Clear', 'Nearby', 'Close', 'DANGER'][band]; $('#hs').textContent = ['No hunter within 200 m', 'A hunter is within 200 m', 'A hunter is within 100 m', 'A hunter is within 50 m!'][band]; }
+    if (band > S.band) { buzz(band === 3 ? [400, 100, 400, 100, 400] : [200]); sfx.heart(); if (band === 3) toast('Hunter within 50 m!', 'hunt'); }
+    S.band = band;
+  }
+}
+setInterval(() => {
+  if (!S.code || !S.cfg) return;
+  const c = cfg(), P = ph(), v = view();
+  if (S.phase !== P.p) { const was = S.phase; S.phase = P.p;
+    if (P.p === 'head' && was === 'count') { toast(v === 'hunter' ? 'Runners are scattering. Wait!' : 'GO! Run!', v === 'hunter' ? 'hunt' : 'run', 4000); buzz([300]); sfx.warn(); feed('Head start began'); }
+    if (P.p === 'hunt' && was === 'head') { if (v !== 'runner') setTimeout(fitAll, 2500); toast('The hunt is on!', 'hunt', 4000); buzz([500]); sfx.warn(); feed('Hunt started'); }
+    if (P.p === 'over') { S.phase = 'over'; if (was && was !== 'over') endGame(P); else if (!was) endGame(P); }
+  }
+  if (c.pausedAt) { tickUI(); return; }
+  if (P.p === 'hunt' && v === 'runner') {
+    if (P.k > S.lastK) { S.lastK = P.k; doPing('scheduled', P.k); }
+    if (P.next <= 10000 && S.warned !== P.k) { S.warned = P.k; const b = $('#warnB'); b.textContent = 'Ping in 10 seconds'; b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 4000); sfx.warn(); buzz([80, 60, 80]); }
+    if (c.zone && S.loc && dist(S.loc, c.zone) > c.zone.r && now() - S.lastZonePing > 30000) { S.lastZonePing = now(); toast('Out of bounds! You just got pinged.', 'hunt', 4000); doPing('zone'); }
+  }
+  if ((P.p === 'hunt' || P.p === 'head') && v === 'hunter' && S.loc && now() - S.lastLocPub > 3000) { S.lastLocPub = now(); S.bus.pub('loc/' + me.id, { g: c.startAt, t: now(), lat: S.loc.lat, lng: S.loc.lng }, false); }
+  if (v === 'hunter' && c.zone && S.loc && dist(S.loc, c.zone) > c.zone.r && now() - (S.hz || 0) > 60000) { S.hz = now(); toast('You are outside the boundary', 'ping'); }
+  if (S.scan && now() > S.scan.until) { const n = S.scan.got.length; toast(`Scan: ${n} runner${n === 1 ? '' : 's'} within 200 m`, n ? 'hunt' : '', 5000); feed(`Your scan found <b>${n}</b> runner${n === 1 ? '' : 's'} within 200 m`); S.scan = null; }
+  if (isHost() && P.p === 'over' && c.state === 'live') setCfg({ state: 'over', winner: P.winner, endT: P.t });
+  if (S.scr === 'game') { tickUI(); syncMap(); }
+  if (S.scr === 'lobby' && Math.floor(now() / 1000) % 5 === 0) dirty();
+}, 1000);
+
+/* ---------- player actions ---------- */
+function doPing(why, k) {
+  const c = cfg(); const o = { g: c.startAt, t: now(), n: k == null ? -1 : k, why };
+  if (why === 'scheduled' && S.ghostK != null) { o.ghost = true; S.ghostK = null; toast('Ghost worked — hunters got no signal', 'run'); dirty(); }
+  else if (!S.loc) o.nofix = true;
+  else {
+    let lat = S.loc.lat, lng = S.loc.lng;
+    if (why === 'scheduled' && S.decoyK != null) { const b = Math.random() * 2 * Math.PI, d = 150 + Math.random() * 100; [lat, lng] = move(lat, lng, Math.cos(b) * d, Math.sin(b) * d); S.decoyK = null; toast('Decoy sent — they think you\'re somewhere else', 'run'); dirty(); }
+    let r = 0; if (c.fuzzy) { const prog = Math.min(1, Math.max(0, (gt() - c.head) / c.dur)); r = Math.round(Math.max(25, 160 * (1 - prog)));
+      const b = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * r * .85; [lat, lng] = move(lat, lng, Math.cos(b) * d, Math.sin(b) * d); }
+    o.lat = +lat.toFixed(6); o.lng = +lng.toFixed(6); o.r = r; o.acc = Math.round(S.loc.acc || 0);
+  }
+  S.bus.pub('ping/' + me.id, o, true);
+  if (why === 'scheduled' && !o.ghost) { buzz([200, 100, 200]); sfx.ping(); feed('You were pinged'); }
+}
+function getCaught(by) {
+  if (me.status !== 'active' || me.role !== 'runner') return;
+  me.status = 'caught'; me.caughtAt = gt(); me.caughtBy = by || null;
+  if (cfg().mode === 'infection') { me.role = 'hunter'; me.status = 'active'; me.infected = true; toast('You got infected. Now YOU hunt.', 'hunt', 5000); }
+  else toast('You\'re out. You can watch the rest of the game.', '', 5000);
+  pubMe(); S.bus.pub('ev', { type: 'caught', id: me.id, by: by || null, g: cfg().startAt });
+  S.P[me.id] = { ...me }; dirty();
+}
+function endGame(P) {
+  const c = cfg(), win = P.winner || c.winner || 'runners', ps = players(); WL && WL.release && WL.release().catch(() => {}); WL = null;
+  const iWon = win !== 'admin' && ((win === 'runners' && me.startRole === 'runner' && me.status === 'active' && me.role === 'runner') || (win === 'hunters' && (me.role === 'hunter')));
+  iWon ? sfx.good() : sfx.bad(); buzz([300, 100, 300]);
+  const caught = ps.filter(p => p.startRole === 'runner' && (p.status === 'caught' || p.infected)).length, total = ps.filter(p => p.startRole === 'runner').length;
+  const rows = ps.sort((a, b) => (a.startRole > b.startRole ? -1 : 1)).map(p => {
+    const out = p.startRole === 'runner' ? ((p.status === 'caught' || p.infected) ? `${p.infected ? 'Infected' : 'Caught'} at ${fmt(Math.max(0, (p.caughtAt || 0) - c.head))}${p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : ''}` : 'Survived') : 'Hunter';
+    return `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}${p.id === me.id ? ' (you)' : ''}</b><span>${out} · ${fmtD(p.dist || 0)} moved</span></div><span class="pill ${p.startRole === 'runner' ? 'run' : 'hunt'}">${p.startRole === 'runner' ? 'Runner' : 'Hunter'}</span></div>`; }).join('');
+  $('#overIn').innerHTML = `<div class="win ${win}"><h2>${win === 'runners' ? 'RUNNERS WIN' : win === 'admin' ? 'GAME ENDED' : 'HUNTERS WIN'}</h2><p>${win === 'admin' ? 'An admin ended this game.' : iWon ? 'You won.' : 'Better luck next round.'}</p></div>
+    <div class="stats"><div><b>${fmt(Math.max(0, Math.min(P.t, c.head + c.dur) - c.head))}</b><span>hunt time</span></div><div><b>${caught}/${total}</b><span>runners caught</span></div><div><b>${fmtD(me.dist)}</b><span>you moved</span></div></div>
+    <div class="card"><div class="tlist">${rows}</div></div>
+    ${S.practice ? '<button class="btn pri" data-act="practice">Play again</button>' : isHost() ? '<button class="btn pri" data-act="relobby">Back to lobby</button>' : '<div class="note">Waiting for the host to start a new round…</div>'}
+    <button class="btn ghost" data-act="feedback">Send feedback</button><button class="btn ghost" data-act="leave">Leave</button>`;
+  show('over');
+}
+async function leave(silent) {
+  if (!silent) closeModal();
+  if (S.bus) { if (!S.practice && !silent) { S.bus.clear('p/' + me.id); S.bus.clear('ping/' + me.id); } S.bus.close(); }
+  stopPractice(); clearInterval(S.hb);
+  S.bus = null; S.code = null; S.cfg = null; S.P = {}; S.pings = {}; S.locs = {}; S.phase = null; me.g = 0; me.status = 'active'; me.infected = false; S.sim = false; S.walkTo = null;
+  if (S.map) for (const k in S.mk) { S.mk[k].remove(); delete S.mk[k]; }
+  if (!S.practice && !silent) { store.del('last'); $('#rejoinBtn').hidden = true; } S.practice = false; loadStatus();
+  history.replaceState(null, '', location.pathname + location.search); show('home');
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return; audioOn();
+  const a = b.dataset.act, c = cfg(), P = ph();
+  if (a === 'm') { const fn = mFns[+b.dataset.i]; closeModal(); fn && fn(); return; }
+  if (a === 'create') { if (!needName()) return; enterRoom(newCode(), true); }
+  if (a === 'join') { if (!needName()) return; const code = $('#jc').value.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Codes are 6 letters/numbers', 'hunt'); return; } enterRoom(code, false); }
+  if (a === 'rejoin') { if (!needName()) return; enterRoom(store.get('last'), false); }
+  if (a === 'practice') { if (!needName()) return; startPractice(); }
+  if (a === 'share') shareCode();
+  if (a === 'feedback') feedbackBox();
+  if (a === 'role') { if (c.state !== 'lobby') return; me.role = b.dataset.v; pubMe(); }
+  if (a === 'set' && isHost()) { const k = b.dataset.k; let v = b.dataset.v;
+    if (k === 'mode') return setCfg({ mode: v });
+    if (k === 'fuzzy' || k === 'abil') return setCfg({ [k]: v === 'true' });
+    if (k === 'zone') { v = +v; if (!v) return setCfg({ zone: null }); const ctr = S.loc || (c.zone) || null; if (!ctr) { toast('Need your location to set a boundary', 'hunt'); return; } return setCfg({ zone: { lat: ctr.lat, lng: ctr.lng, r: v } }); }
+    setCfg({ [k]: +v }); }
+  if (a === 'zonehere' && isHost() && S.loc && c.zone) setCfg({ zone: { lat: S.loc.lat, lng: S.loc.lng, r: c.zone.r } });
+  if (a === 'shuffle' && isHost()) { const ids = players().map(p => p.id).sort(() => Math.random() - .5), nh = Math.max(1, Math.round(ids.length / 4)), as = {};
+    ids.forEach((id, i) => as[id] = i < nh ? 'hunter' : 'runner'); setCfg({ assign: as, assignV: (c.assignV || 0) + 1 }); toast('Roles shuffled'); }
+  if (a === 'takehost') setCfg({ host: me.id });
+  if (a === 'start' && isHost()) { setCfg({ state: 'live', startAt: now() + 5000, pausedAt: null, pauseTotal: 0, winner: null, endT: null }); }
+  if (a === 'relobby' && isHost()) { for (const id in S.P) S.bus.clear('ping/' + id); setCfg({ state: 'lobby', startAt: 0, winner: null, endT: null, pausedAt: null, pauseTotal: 0 }); }
+  if (a === 'leave') { if (S.scr === 'game' && P.p !== 'over') modal('Leave the game?', 'You can rejoin with the same code.', [{ label: 'Leave', cls: 'hunt', fn: leave }, { label: 'Stay' }]); else leave(); }
+  if (a === 'caught') modal("You got caught?", 'Only tap this if a hunter actually tagged you.', [
+    ...players().filter(p => p.role === 'hunter' && p.id !== me.id).map(p => ({ label: 'Tagged by ' + p.name, cls: 'hunt', fn: () => getCaught(p.id) })), { label: 'Never mind' }]);
+  if (a === 'tag') { const id = b.dataset.id, p = S.P[id]; if (!p) return;
+    const l = (S.pings[id] || []).slice(-1)[0], far = S.loc && l && l.lat != null && !l.r && dist(S.loc, l) > 300 && now() - l.t < 60000;
+    modal('Tag ' + p.name + '?', far ? 'Their last ping is far from you. Only tag if you touched them.' : 'Only if you actually touched them. They have to confirm.', [
+      { label: 'Send tag', cls: 'hunt', fn: () => { S.bus.pub('ev', { type: 'tag', from: me.id, to: id, g: c.startAt }); toast('Tag sent — waiting for ' + p.name); } }, { label: 'Cancel' }]); }
+  if (a === 'ghost' && !me.used.ghost) { me.used.ghost = true; S.ghostK = 1; pubMe(); toast('Ghost armed. Your next ping is hidden.', 'run'); }
+  if (a === 'decoy' && !me.used.decoy) { me.used.decoy = true; S.decoyK = 1; pubMe(); toast('Decoy armed. Next ping is fake.', 'run'); }
+  if (a === 'radar' && !me.used.radar && P.p === 'hunt') { me.used.radar = true; pubMe(); S.bus.pub('ev', { type: 'radar', from: me.id, g: c.startAt }); toast('Radar fired — fresh pings incoming', 'hunt'); }
+  if (a === 'scan' && !me.used.scan && P.p === 'hunt') { if (!S.loc) { toast('Need your location to scan'); return; } me.used.scan = true; pubMe(); const sid = rand(8);
+    S.scan = { sid, got: [], until: now() + 4000 }; S.bus.pub('ev', { type: 'scan', sid, from: me.id, lat: S.loc.lat, lng: S.loc.lng, g: c.startAt }); toast('Scanning 200 m…'); }
+  if (a === 'pause' && P.p !== 'over' && P.p !== 'lobby' && !c.pausedAt) modal('Safety pause?', 'Freezes the clock and pings for everyone. Use it for cars, injuries, or anything sketchy.', [
+    { label: 'Pause for everyone', cls: 'pri', fn: () => { setCfg({ pausedAt: now(), pausedBy: me.id }); S.bus.pub('ev', { type: 'pause', by: me.id, g: c.startAt }); } }, { label: 'Cancel' }]);
+  if (a === 'resume' && c.pausedAt) { setCfg({ pauseTotal: (c.pauseTotal || 0) + (now() - c.pausedAt), pausedAt: null }); S.bus.pub('ev', { type: 'resume', by: me.id, g: c.startAt }); }
+  if (a === 'center' && S.map) { if (S.loc) centerMe(); else toast('No GPS fix yet'); }
+  if (a === 'fit') fitAll();
+  if (a === 'layer' && S.map) { S.sat = !S.sat; S.tile.setUrl(TILES[S.sat ? 'sat' : 'dark'][0]); S.tile.options.attribution = TILES[S.sat ? 'sat' : 'dark'][1]; toast(S.sat ? 'Satellite view' : 'Map view'); }
+  if (a === 'focus') focusPlayer(b.dataset.id);
+  if (a === 'sheet') $('#sheet').classList.toggle('min');
+});
+async function shareCode() {
+  const url = location.origin + location.pathname + '#' + S.code;
+  try { if (navigator.share) { await navigator.share({ title: 'Pinged manhunt', text: 'Join my manhunt. Code: ' + S.code, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText('Join my manhunt on Pinged: ' + url + ' (code ' + S.code + ')'); toast('Invite link copied'); } catch (e) { toast('Code: ' + S.code, '', 5000); }
+}
+
+/* ---------- practice mode (bots) ---------- */
+let BOTS = [], botTimer = null, practiceEv = null;
+const BOTN = ['Viper', 'Ghost', 'Rook', 'Nova', 'Blitz'];
+function stopPractice() { clearInterval(botTimer); botTimer = null; BOTS = []; practiceEv = null; }
+async function startPractice() {
+  closeModal(); stopPractice();
+  modal('Practice mode', 'Play as a Runner or a Hunter against bots. Tap the map to walk there if you\'re not outside.', [
+    { label: 'I\'ll be the Runner', cls: 'run', fn: () => beginPractice('runner') }, { label: 'I\'ll be the Hunter', cls: 'hunt', fn: () => beginPractice('hunter') }, { label: 'Cancel' }]);
+}
+async function beginPractice(role) {
+  if (S.bus) { S.bus.close(); S.bus = null; }
+  S.practice = true; S.code = 'PRACTICE'; S.P = {}; S.pings = {}; S.locs = {}; S.feed = []; S.phase = null; me.g = 0;
+  const bus = new LocalBus(); S.bus = bus; bus.onStatus = netStatus; bus.onMsg = onMsg; await bus.connect();
+  startGPS();
+  if (!S.loc) { modal('Finding you…', 'Getting your location. If it doesn\'t come, you\'ll start downtown and can tap the map to move.', []); for (let i = 0; i < 16 && !S.loc; i++) await new Promise(r => setTimeout(r, 250)); closeModal(); }
+  if (!S.loc) { S.sim = true; S.loc = { lat: 27.9478, lng: -82.4584, acc: 5, t: now() }; }
+  const start = now() + 3000, base = { ...S.loc };
+  me.role = role;
+  S.cfg = { host: me.id, state: 'live', mode: 'classic', ping: 45000, head: 20000, dur: 480000, fuzzy: false, abil: true, zone: { lat: base.lat, lng: base.lng, r: 500 }, startAt: start, pausedAt: null, pauseTotal: 0, v: 1 };
+  const n = role === 'runner' ? 2 : 3;
+  BOTS = Array.from({ length: n }, (_, i) => { const ang = (i / n) * 2 * Math.PI + Math.random(), d = role === 'runner' ? 320 : 140 + Math.random() * 60, [lat, lng] = move(base.lat, base.lng, Math.cos(ang) * d, Math.sin(ang) * d);
+    return { id: 'bot' + i, name: BOTN[i], bot: true, role: role === 'runner' ? 'hunter' : 'runner', startRole: role === 'runner' ? 'hunter' : 'runner', status: 'active', color: COLORS[(i + 3) % COLORS.length], used: {}, dist: 0, g: start, lat, lng, hd: ang, lastK: -99, lastLoc: 0, tagAt: 0 }; });
+  const pubBot = b => bus.pub('p/' + b.id, { id: b.id, name: b.name, bot: true, role: b.role, startRole: b.startRole, status: b.status, color: b.color, used: {}, dist: Math.round(b.dist), g: b.g, caughtAt: b.caughtAt, caughtBy: b.caughtBy, lastSeen: now() }, true);
+  BOTS.forEach(pubBot);
+  onCfg(); pubMe();
+  const botCaught = (b, by) => { if (b.status !== 'active') return; b.status = 'caught'; b.caughtAt = gt(); b.caughtBy = by; pubBot(b); bus.pub('ev', { type: 'caught', id: b.id, by, g: start }); };
+  const botPing = (b, why, k) => bus.pub('ping/' + b.id, { g: start, t: now(), n: k, why, lat: +b.lat.toFixed(6), lng: +b.lng.toFixed(6), r: 0 }, true);
+  practiceEv = e => {
+    const b = BOTS.find(x => x.id === e.to);
+    if (e.type === 'tag' && b && b.role === 'runner') { setTimeout(() => { if (S.loc && dist(S.loc, b) < 40) botCaught(b, e.from); else bus.pub('ev', { type: 'tagNo', from: b.id, to: e.from, g: start }); }, 900); }
+    if (e.type === 'radar') BOTS.filter(x => x.role === 'runner' && x.status === 'active').forEach(x => botPing(x, 'radar', -1));
+    if (e.type === 'scan') BOTS.filter(x => x.role === 'runner' && x.status === 'active').forEach(x => bus.pub('ev', { type: 'scanR', sid: e.sid, from: x.id, inr: dist(x, e) <= 200, g: start }));
+  };
+  botTimer = setInterval(() => {
+    const P = ph(); if (cfg().pausedAt || (P.p !== 'head' && P.p !== 'hunt')) return;
+    for (const b of BOTS) {
+      if (b.status !== 'active') continue;
+      const prev = { lat: b.lat, lng: b.lng };
+      if (b.role === 'runner') {
+        b.hd += (Math.random() - .5) * .7; let [la, ln] = move(b.lat, b.lng, Math.cos(b.hd) * 1.7, Math.sin(b.hd) * 1.7);
+        if (S.loc && dist({ lat: la, lng: ln }, S.loc) < 60) { const away = Math.atan2(b.lat - S.loc.lat, (b.lng - S.loc.lng) * Math.cos(b.lat * Math.PI / 180)); b.hd = Math.atan2(Math.sin(away), Math.cos(away)); }
+        if (dist({ lat: la, lng: ln }, base) > 450) { b.hd += Math.PI; [la, ln] = [b.lat, b.lng]; }
+        b.lat = la; b.lng = ln;
+        if (P.p === 'hunt' && P.k > b.lastK) { b.lastK = P.k; botPing(b, 'scheduled', P.k); }
+        if (view() === 'hunter' && P.p === 'hunt' && S.loc && dist(S.loc, b) < 10) botCaught(b, me.id);
+      } else if (P.p === 'hunt') {
+        const myLast = (S.pings[me.id] || []).filter(x => x.lat != null).slice(-1)[0];
+        const sees = S.loc && view() === 'runner' && dist(b, S.loc) < 40;
+        let tgt = sees ? S.loc : myLast && !b.reached?.[myLast.t] ? myLast : null, spd = sees ? 3.3 : 2.5;
+        if (!tgt) { b.hd += (Math.random() - .5) * .8; const [la, ln] = move(b.lat, b.lng, Math.cos(b.hd) * 1.5, Math.sin(b.hd) * 1.5); tgt = { lat: la, lng: ln }; spd = 1.5; }
+        const nx = stepToward(b, tgt, spd + (Math.random() - .5)); b.lat = nx.lat; b.lng = nx.lng;
+        if (myLast && dist(b, myLast) < 6) { b.reached = b.reached || {}; b.reached[myLast.t] = 1; }
+        if (sees && dist(b, S.loc) < 8 && now() - b.tagAt > 15000) { b.tagAt = now(); bus.pub('ev', { type: 'tag', from: b.id, to: me.id, g: start }); }
+      }
+      b.dist += dist(prev, b);
+      if (b.role === 'hunter' && now() - b.lastLoc > 2000) { b.lastLoc = now(); bus.pub('loc/' + b.id, { g: start, t: now(), lat: b.lat, lng: b.lng }, false); }
+    }
+    if (Math.random() < .1) BOTS.forEach(pubBot);
+  }, 1000);
+}
+
+window.__pinged = { S, me, ph, gt }; // for testing
+}
+</script>
+</body>
+</html>
