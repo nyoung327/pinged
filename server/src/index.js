@@ -2,7 +2,7 @@
 // Room = one live game (everyone's phone connects to it). Hub = the whole site's memory (players, games, bans, admin).
 import { DurableObject } from "cloudflare:workers";
 
-const BUILD = 3;
+const BUILD = 5;
 const DEFAULT_PASS = "67420";          // admin passcode until you change it in the admin panel
 const TOKEN_HOURS = 12;
 
@@ -125,7 +125,7 @@ export class Room extends DurableObject {
     if (!m.create && !cfg) return this.fatal(ws, "nogame", "No game found with that code.");
     if (chk.maint && !wasHere) return this.fatal(ws, "maint", chk.maintMsg);
     a.id = id; a.name = name; ws.serializeAttachment(a);
-    this.send(ws, { t: "welcome", retained: [...this.R.entries()], notice: chk.announce || null, name: chk.name !== name ? chk.name : undefined });
+    this.send(ws, { t: "welcome", now: Date.now(), retained: [...this.R.entries()], notice: chk.announce || null, name: chk.name !== name ? chk.name : undefined });
     await this.ctx.storage.deleteAlarm();
     this.scheduleSync();
   }
@@ -171,7 +171,7 @@ export class Room extends DurableObject {
     return {
       code: this.meta.code, state: cfg.state || "none", mode: cfg.mode, startAt: cfg.startAt || 0, head: cfg.head, dur: cfg.dur, ping: cfg.ping,
       pausedAt: cfg.pausedAt || null, pauseTotal: cfg.pauseTotal || 0, winner: cfg.winner || null, fuzzy: !!cfg.fuzzy, abil: cfg.abil !== false,
-      zoneR: cfg.zone ? cfg.zone.r : 0, host: host ? host.name : "", players, connected: on.size
+      zoneR: cfg.zone ? (cfg.zone.pts ? -1 : cfg.zone.r) : 0, hv: cfg.hv || "off", host: host ? host.name : "", players, connected: on.size
     };
   }
   scheduleSync() {
