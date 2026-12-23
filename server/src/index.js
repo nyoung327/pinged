@@ -2,7 +2,7 @@
 // Room = one live game (everyone's phone connects to it). Hub = the whole site's memory (players, games, bans, admin).
 import { DurableObject } from "cloudflare:workers";
 
-const BUILD = 7;
+const BUILD = 8;
 const DEFAULT_PASS = "67420";          // admin passcode until you change it in the admin panel
 const TOKEN_HOURS = 12;
 
@@ -67,6 +67,26 @@ function safeEv(o) {
 }
 const human = ms => { const m = Math.round(ms / 60000); if (m < 60) return m + " min"; const h = Math.round(m / 60); if (h < 48) return h + " h"; return Math.round(h / 24) + " days"; };
 
+/* ---------- pages: fills in the site address, and gives invite links their own preview ---------- */
+async function page(req, env, url, path, code) {
+  const res = await env.ASSETS.fetch(new Request(new URL(path, url), req)); // passes "not changed" checks through
+  if (res.status !== 200) return res;
+  let html = (await res.text()).replaceAll("{{origin}}", url.origin);
+  if (code) html = html.replace(/<!--og-->[\s\S]*?<!--\/og-->/, `<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pinged">
+<meta property="og:title" content="Join my manhunt">
+<meta property="og:description" content="Game code ${code}. Tap to play in your browser. No download, no sign-up.">
+<meta property="og:url" content="${url.origin}/j/${code}">
+<meta property="og:image" content="${url.origin}/icons/invite.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Join my manhunt on Pinged">
+<meta name="twitter:card" content="summary_large_image">`);
+  const h = new Headers(res.headers); h.delete("content-length"); h.delete("content-encoding");
+  if (code) h.set("x-robots-tag", "noindex"); // private games stay out of Google
+  return new Response(html, { status: 200, headers: h });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), p = url.pathname;
@@ -95,6 +115,14 @@ export default {
       return json(r.body, r.status);
     }
     if (p.startsWith("/api/")) return json({ error: "not found" }, 404);
+    if (req.method === "GET" || req.method === "HEAD") {
+      m = p.match(/^\/j\/([A-Za-z0-9]{6})\/?$/);
+      if (m) return page(req, env, url, "/", m[1].toUpperCase());
+      if (p === "/" || p === "/manhunt") return page(req, env, url, p);
+      if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { "content-type": "text/plain" } });
+      if (p === "/sitemap.xml") return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["/", "/manhunt", "/privacy"].map(x => `<url><loc>${url.origin}${x}</loc></url>`).join("")}</urlset>\n`, { headers: { "content-type": "application/xml" } });
+      if (p === "/admin") { const r = await env.ASSETS.fetch(req), h = new Headers(r.headers); h.set("x-robots-tag", "noindex"); return new Response(r.body, { status: r.status, headers: h }); }
+    }
     return env.ASSETS.fetch(req);
   }
 };
