@@ -2,7 +2,7 @@
 // Room = one live game (everyone's phone connects to it). Hub = the whole site's memory (players, games, bans, admin).
 import { DurableObject } from "cloudflare:workers";
 
-const BUILD = 9;
+const BUILD = 10;
 const DEFAULT_PASS = "67420";          // admin passcode until you change it in the admin panel
 const TOKEN_HOURS = 12;
 
