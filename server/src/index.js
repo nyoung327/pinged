@@ -2,7 +2,7 @@
 // Room = one live game (everyone's phone connects to it). Hub = the whole site's memory (players, games, bans, admin).
 import { DurableObject } from "cloudflare:workers";
 
-const BUILD = 6;
+const BUILD = 7;
 const DEFAULT_PASS = "67420";          // admin passcode until you change it in the admin panel
 const TOKEN_HOURS = 12;
 
@@ -28,7 +28,7 @@ function safePlayer(o, id) {
   const out = { id, name: clean(o.name, 16) || "Player", role: pick(o.role, ["runner", "hunter"], "runner"), status: pick(o.status, ["active", "caught"], "active"),
     color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#ffd23f", used: {}, dist: num(o.dist, 0, 1e6), lastSeen: num(o.lastSeen, 0, T), g: num(o.g, 0, T),
     startRole: pick(o.startRole, ["runner", "hunter"], null), caughtAt: typeof o.caughtAt === "number" ? num(o.caughtAt, 0, T) : null, caughtBy: pid(o.caughtBy), infected: !!o.infected };
-  for (const k of ["ghost", "decoy", "radar", "scan"]) if (u[k]) out.used[k] = true;
+  for (const k of ["ghost", "decoy", "radar", "scan"]) if (u[k] != null && u[k] !== false) out.used[k] = typeof u[k] === "number" ? num(u[k], -DAY, T) : true; // game time it was used, so it can recharge
   if (typeof o.gps === "number") out.gps = num(o.gps, -2, 1e6, -1);
   return out;
 }
@@ -47,7 +47,7 @@ function safeZone(z) {
 }
 function safeCfg(o, host) {
   const out = { host, state: pick(o.state, ["lobby", "live", "over"], "lobby"), mode: pick(o.mode, ["classic", "infection"], "classic"),
-    ping: num(o.ping, 5000, DAY, 120000), head: num(o.head, 0, DAY, 120000), dur: num(o.dur, 30000, DAY, 1800000), fuzzy: !!o.fuzzy, abil: o.abil !== false,
+    ping: num(o.ping, 5000, DAY, 120000), head: num(o.head, 0, DAY, 120000), dur: num(o.dur, 30000, DAY, 1800000), fuzzy: !!o.fuzzy, abil: o.abil !== false, rech: num(o.rech, 0, 3600e3), shrink: !!o.shrink,
     hv: pick(o.hv, ["off", "ping", "live"], "off"), zone: safeZone(o.zone), startAt: num(o.startAt, 0, T), pausedAt: num(o.pausedAt, 0, T) || null, pausedBy: pid(o.pausedBy),
     pauseTotal: num(o.pauseTotal, 0, T), winner: pick(o.winner, ["runners", "hunters", "admin"], null), endT: typeof o.endT === "number" ? num(o.endT, -T, T) : null, v: num(o.v, 0, T) };
   if (isObj(o.assign)) {
@@ -57,11 +57,12 @@ function safeCfg(o, host) {
   return out;
 }
 function safeEv(o) {
-  const out = { type: pick(o.type, ["tag", "tagNo", "caught", "radar", "scan", "scanR", "pause", "resume"], null), g: num(o.g, 0, T) };
+  const out = { type: pick(o.type, ["tag", "tagNo", "caught", "radar", "scan", "scanR", "pause", "resume", "say"], null), g: num(o.g, 0, T) };
   if (!out.type) return null;
   for (const k of ["id", "by", "from", "to", "sid"]) if (pid(o[k])) out[k] = o[k];
   if (out.type === "scan") { if (!isLat(o.lat) || !isLng(o.lng)) return null; out.lat = o.lat; out.lng = o.lng; }
   if (out.type === "scanR") out.inr = !!o.inr;
+  if (out.type === "say") out.i = Math.floor(num(o.i, 0, 5));
   return out;
 }
 const human = ms => { const m = Math.round(ms / 60000); if (m < 60) return m + " min"; const h = Math.round(m / 60); if (h < 48) return h + " h"; return Math.round(h / 24) + " days"; };
@@ -158,6 +159,13 @@ export class Room extends DurableObject {
     return { ...prev, v }; // not allowed: send the real settings back
   }
 
+  // Team messages only reach the same side. Caught players can see everything, so they can't send any.
+  say(o, id) {
+    const p = this.R.get("p/" + id); if (!p || p.status !== "active") return;
+    const s = JSON.stringify({ t: "m", s: "ev", o });
+    for (const w of this.open()) { const q = this.R.get("p/" + this.att(w).id); if (q && q.role === p.role) { try { w.send(s); } catch (e) {} } }
+  }
+
   allowed(sub, o, id, clearing) {
     if (!clearing && !isObj(o)) return false;
     if (sub === "cfg") return !clearing && typeof o.state === "string";
@@ -192,6 +200,7 @@ export class Room extends DurableObject {
         : kind === "loc" ? (isLat(m.obj.lat) && isLng(m.obj.lng) ? { g: num(m.obj.g, 0, T), t: num(m.obj.t, 0, T), lat: m.obj.lat, lng: m.obj.lng } : null) : safeEv(m.obj);
       if (!o) return;
       if (kind === "cfg" || kind === "p" || kind === "ping") this.retain(sub, o); // live positions and events are never stored
+      if (o.type === "say" && kind === "ev") return this.say(o, a.id);
       this.bcast({ t: "m", s: sub, o });
       if (sub === "cfg") this.onCfg(prevCfg, o);
       if (sub === "cfg" || sub.startsWith("p/")) this.scheduleSync();
