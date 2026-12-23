@@ -2,7 +2,7 @@
 // Room = one live game (everyone's phone connects to it). Hub = the whole site's memory (players, games, bans, admin).
 import { DurableObject } from "cloudflare:workers";
 
-const BUILD = 8;
+const BUILD = 9;
 const DEFAULT_PASS = "67420";          // admin passcode until you change it in the admin panel
 const TOKEN_HOURS = 12;
 
@@ -27,7 +27,8 @@ function safePlayer(o, id) {
   const u = isObj(o.used) ? o.used : {};
   const out = { id, name: clean(o.name, 16) || "Player", role: pick(o.role, ["runner", "hunter"], "runner"), status: pick(o.status, ["active", "caught"], "active"),
     color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#ffd23f", used: {}, dist: num(o.dist, 0, 1e6), lastSeen: num(o.lastSeen, 0, T), g: num(o.g, 0, T),
-    startRole: pick(o.startRole, ["runner", "hunter"], null), caughtAt: typeof o.caughtAt === "number" ? num(o.caughtAt, 0, T) : null, caughtBy: pid(o.caughtBy), infected: !!o.infected };
+    startRole: pick(o.startRole, ["runner", "hunter"], null), caughtAt: typeof o.caughtAt === "number" ? num(o.caughtAt, 0, T) : null, caughtBy: pid(o.caughtBy), infected: !!o.infected, freedAt: typeof o.freedAt === "number" ? num(o.freedAt, 0, T) : null,
+    was: (Array.isArray(o.was) ? o.was : []).map(pid).filter(Boolean).slice(0, 30) }; // who caught them earlier this round, before a teammate freed them
   for (const k of ["ghost", "decoy", "radar", "scan"]) if (u[k] != null && u[k] !== false) out.used[k] = typeof u[k] === "number" ? num(u[k], -DAY, T) : true; // game time it was used, so it can recharge
   if (typeof o.gps === "number") out.gps = num(o.gps, -2, 1e6, -1);
   return out;
@@ -45,9 +46,10 @@ function safeZone(z) {
   const pts = z.pts.slice(0, 40).filter(p => Array.isArray(p) && isLat(p[0]) && isLng(p[1])).map(p => [p[0], p[1]]);
   return pts.length >= 3 ? { lat: z.lat, lng: z.lng, r: 0, pts } : null;
 }
+const safePoint = p => isObj(p) && isLat(p.lat) && isLng(p.lng) ? { lat: p.lat, lng: p.lng } : null;
 function safeCfg(o, host) {
-  const out = { host, state: pick(o.state, ["lobby", "live", "over"], "lobby"), mode: pick(o.mode, ["classic", "infection"], "classic"),
-    ping: num(o.ping, 5000, DAY, 120000), head: num(o.head, 0, DAY, 120000), dur: num(o.dur, 30000, DAY, 1800000), fuzzy: !!o.fuzzy, abil: o.abil !== false, rech: num(o.rech, 0, 3600e3), shrink: !!o.shrink,
+  const out = { host, state: pick(o.state, ["lobby", "live", "over"], "lobby"), mode: pick(o.mode, ["classic", "infection", "jailbreak"], "classic"),
+    ping: num(o.ping, 5000, DAY, 120000), head: num(o.head, 0, DAY, 120000), dur: num(o.dur, 30000, DAY, 1800000), fuzzy: !!o.fuzzy, abil: o.abil !== false, rech: num(o.rech, 0, 3600e3), shrink: !!o.shrink, drift: !!o.drift, lock: !!o.lock, end: safePoint(o.end), jail: safePoint(o.jail),
     hv: pick(o.hv, ["off", "ping", "live"], "off"), zone: safeZone(o.zone), startAt: num(o.startAt, 0, T), pausedAt: num(o.pausedAt, 0, T) || null, pausedBy: pid(o.pausedBy),
     pauseTotal: num(o.pauseTotal, 0, T), winner: pick(o.winner, ["runners", "hunters", "admin"], null), endT: typeof o.endT === "number" ? num(o.endT, -T, T) : null, v: num(o.v, 0, T) };
   if (isObj(o.assign)) {
@@ -57,7 +59,7 @@ function safeCfg(o, host) {
   return out;
 }
 function safeEv(o) {
-  const out = { type: pick(o.type, ["tag", "tagNo", "caught", "radar", "scan", "scanR", "pause", "resume", "say"], null), g: num(o.g, 0, T) };
+  const out = { type: pick(o.type, ["tag", "tagNo", "caught", "radar", "scan", "scanR", "pause", "resume", "say", "free", "freed"], null), g: num(o.g, 0, T) };
   if (!out.type) return null;
   for (const k of ["id", "by", "from", "to", "sid"]) if (pid(o[k])) out[k] = o[k];
   if (out.type === "scan") { if (!isLat(o.lat) || !isLng(o.lng)) return null; out.lat = o.lat; out.lng = o.lng; }
@@ -177,7 +179,11 @@ export class Room extends DurableObject {
 
   // Only the host changes the rules or ends the game. Anyone can call or end a safety pause.
   nextCfg(prev, o, id) {
-    if (!prev || prev.host === id) return safeCfg(o, id);
+    if (!prev) return safeCfg(o, id);
+    if (prev.host === id) { // if someone paused or resumed at the same moment, the host's older copy must not undo it
+      const c = safeCfg(o, id), old = prev.state === "live" && c.state === "live" && c.startAt === prev.startAt && c.v <= (prev.v || 0);
+      return old ? { ...c, pausedAt: prev.pausedAt, pausedBy: prev.pausedBy, pauseTotal: prev.pauseTotal, v: (prev.v || 0) + 1 } : c;
+    }
     const v = Math.max(prev.v || 0, num(o.v, 0, T)) + 1, t = Date.now();
     if (o.host === id && !this.present(prev.host)) return { ...prev, host: id, v };
     if (prev.state === "live" && o.state === "live" && o.startAt === prev.startAt) {
@@ -204,7 +210,7 @@ export class Room extends DurableObject {
       return clearing && m[1] === "ping" && cfg && cfg.host === id; // host can clear pings when going back to lobby
     }
     if (sub === "ev" && !clearing && o && typeof o === "object") {
-      const field = { caught: "id", pause: "by", resume: "by" }[o.type] || "from";
+      const field = { caught: "id", freed: "id", pause: "by", resume: "by" }[o.type] || "from";
       return o[field] === id;
     }
     return false;
@@ -218,12 +224,14 @@ export class Room extends DurableObject {
     a.n++; a.s = t; ws.serializeAttachment(a);
     if (a.n > 80) return; // flood guard
     if (m.t === "hello") return this.hello(ws, a, m);
-    if (!a.id) return;
+    if (!a.id || (this.meta.kicked || []).includes(a.id)) return;
     this.ensureHost();
     const sub = String(m.sub || "");
     if (m.t === "pub") {
       if (!this.allowed(sub, m.obj, a.id, false)) return;
       const prevCfg = sub === "cfg" ? this.R.get("cfg") : null;
+      if (/^(ping|loc)\//.test(sub) && (this.R.get("cfg") || {}).state !== "live") return; // no locations outside a round
+      if (m.obj.type === "free" && sub === "ev") { const p = this.R.get("p/" + a.id); if (!p || p.role !== "runner" || p.status !== "active") return; } // only a free runner can open the jail
       const kind = sub.split("/")[0], o = kind === "cfg" ? this.nextCfg(prevCfg, m.obj, a.id) : kind === "p" ? safePlayer(m.obj, a.id) : kind === "ping" ? safePing(m.obj)
         : kind === "loc" ? (isLat(m.obj.lat) && isLng(m.obj.lng) ? { g: num(m.obj.g, 0, T), t: num(m.obj.t, 0, T), lat: m.obj.lat, lng: m.obj.lng } : null) : safeEv(m.obj);
       if (!o) return;
@@ -232,6 +240,9 @@ export class Room extends DurableObject {
       this.bcast({ t: "m", s: sub, o });
       if (sub === "cfg") this.onCfg(prevCfg, o);
       if (sub === "cfg" || sub.startsWith("p/")) this.scheduleSync();
+    } else if (m.t === "kick") { // the host removes a player
+      const id = pid(m.id), c = this.R.get("cfg");
+      if (id && id !== a.id && c && c.host === a.id && this.R.has("p/" + id)) this.adminKick(id, "The host removed you from this game.");
     } else if (m.t === "clr") {
       if (!this.allowed(sub, null, a.id, true)) return;
       this.retain(sub, null); this.bcast({ t: "m", s: sub, o: null });
@@ -242,7 +253,7 @@ export class Room extends DurableObject {
   async hello(ws, a, m) {
     const id = clean(m.id, 24), name = clean(m.name, 16) || "Player";
     if (!/^[a-z0-9]{6,24}$/.test(id)) return this.fatal(ws, "bad", "Bad request.");
-    if ((this.meta.kicked || []).includes(id)) return this.fatal(ws, "kicked", "An admin removed you from this game.");
+    if ((this.meta.kicked || []).includes(id)) return this.fatal(ws, "kicked", "You were removed from this game.");
     const chk = await this.hub().seen({ id, name, country: a.country, code: this.meta.code, key: clean(m.key, 64) });
     if (chk.badKey) return this.fatal(ws, "auth", "This phone's player profile didn't match, so we made a new one. Try again.");
     if (chk.banned) return this.fatal(ws, "banned", chk.msg);
@@ -250,27 +261,38 @@ export class Room extends DurableObject {
     if (m.create && cfg) return this.fatal(ws, "taken", "That code is taken.");
     if (!m.create && !cfg) return this.fatal(ws, "nogame", "No game found with that code.");
     if (chk.maint && !wasHere) return this.fatal(ws, "maint", chk.maintMsg);
+    if (num(m.build, 0, 1e6) < 9 && (!cfg || cfg.state !== "live" || cfg.mode === "jailbreak" || cfg.end)) return this.fatal(ws, "old", "Pinged was updated. Refresh the page to get the new version, then join again.");
+    const members = this.meta.members || [];
+    if (cfg && cfg.lock && !wasHere && !members.includes(id)) return this.fatal(ws, "locked", "The host locked this game. Ask them to unlock it, then try again.");
     a.id = id; a.name = name; a.s = Date.now(); ws.serializeAttachment(a);
     this.send(ws, { t: "welcome", now: Date.now(), retained: [...this.R.entries()], notice: chk.announce || null, name: chk.name !== name ? chk.name : undefined });
+    if (!members.includes(id)) this.setMeta("members", [...members, id].slice(-200));
+    if (this.meta.emptyAt) this.setMeta("emptyAt", null);
     await this.ctx.storage.deleteAlarm();
     this.scheduleSync();
   }
 
-  async webSocketClose(ws) { try { ws.close(); } catch (e) {} this.afterLeave(); }
-  async webSocketError(ws) { this.afterLeave(); }
-  async afterLeave() {
+  async webSocketClose(ws) { const id = this.att(ws).id; try { ws.close(); } catch (e) {} await this.afterLeave(id); }
+  async webSocketError(ws) { await this.afterLeave(this.att(ws).id); }
+  async afterLeave(id) {
     this.scheduleSync();
-    if (!this.open().length) await this.ctx.storage.setAlarm(Date.now() + 6 * 3600e3); // forget empty games after 6 hours
+    if (!id && this.meta.emptyAt) return; // a phone that was refused doesn't restart the countdown
+    if (!this.open().length) { this.setMeta("emptyAt", Date.now()); await this.ctx.storage.setAlarm(Date.now() + 15 * 60e3); } // everyone left: erase locations after 15 minutes, the whole game after 6 hours
   }
   async alarm() {
     if (this.open().length) return;
+    const gone = (this.meta.emptyAt || 0) + 6 * 3600e3;
+    if (Date.now() < gone - 60e3) { this.dropPings(); await this.ctx.storage.setAlarm(gone); return; }
     const code = this.meta.code;
     await this.ctx.storage.deleteAll(); this.R.clear(); this.meta = {};
     if (code) await this.hub().roomGone(code);
   }
 
+  dropPings() { for (const k of [...this.R.keys()]) if (k.startsWith("ping/")) this.retain(k, null); }
+
   // record a finished game once
   onCfg(prev, next) {
+    if (next.state !== "live") this.dropPings(); // the round is over: forget where everyone was
     if (!prev || prev.state !== "live" || !prev.startAt) return;
     if (next.state === "live" && next.startAt === prev.startAt) return;
     const done = this.meta.recorded || [];
@@ -278,7 +300,7 @@ export class Room extends DurableObject {
     this.setMeta("recorded", [...done, prev.startAt].slice(-20));
     const final = next.startAt === prev.startAt ? next : prev;
     const ps = [...this.R].filter(([k, v]) => k.startsWith("p/") && v && v.g === prev.startAt)
-      .map(([k, v]) => ({ id: v.id, name: clean(v.name, 16), startRole: v.startRole || v.role, role: v.role, status: v.status, infected: !!v.infected, caughtBy: v.caughtBy || null, dist: Math.round(v.dist || 0) }));
+      .map(([k, v]) => ({ id: v.id, name: clean(v.name, 16), startRole: v.startRole || v.role, role: v.role, status: v.status, infected: !!v.infected, caughtBy: v.caughtBy || null, was: (v.was || []).length ? v.was : undefined, dist: Math.round(v.dist || 0) }));
     const host = this.R.get("p/" + prev.host);
     const over = next.state === "over" && next.startAt === prev.startAt;
     this.ctx.waitUntil(this.hub().gameOver({
@@ -386,9 +408,9 @@ export class Hub extends DurableObject {
     if (!cur.rowsWritten) return;
     const counted = g.winner === "runners" || g.winner === "hunters";
     for (const p of ps) {
-      const won = (g.winner === "runners" && p.startRole === "runner" && p.role === "runner" && p.status === "active") || (g.winner === "hunters" && p.role === "hunter");
+      const won = (g.winner === "runners" && p.startRole === "runner" && p.role === "runner" && (p.status === "active" || g.mode === "jailbreak")) || (g.winner === "hunters" && p.role === "hunter");
       const caught = p.startRole === "runner" && (p.status === "caught" || p.infected) ? 1 : 0;
-      const tags = ps.filter(x => x.caughtBy === p.id).length;
+      const tags = ps.reduce((n, x) => n + (x.caughtBy === p.id ? 1 : 0) + (x.was || []).filter(i => i === p.id).length, 0);
       this.sql.exec("UPDATE players SET games = games + 1, wins = wins + ?, caught = caught + ?, tags = tags + ?, dist = dist + ? WHERE id = ?", counted && won ? 1 : 0, caught, tags, p.dist || 0, p.id);
     }
   }
@@ -405,7 +427,7 @@ export class Hub extends DurableObject {
     const p = await this.owner(b); if (!p) return { player: null, games: [] };
     const games = this.q("SELECT started, mode, winner, dur, nplayers, detail FROM games WHERE detail LIKE ? ORDER BY started DESC LIMIT 8", '%"id":"' + p.id + '"%').map(g => {
       const x = JSON.parse(g.detail).find(x => x.id === p.id) || {};
-      const won = (g.winner === "runners" && x.startRole === "runner" && x.role === "runner" && x.status === "active") || (g.winner === "hunters" && x.role === "hunter");
+      const won = (g.winner === "runners" && x.startRole === "runner" && x.role === "runner" && (x.status === "active" || g.mode === "jailbreak")) || (g.winner === "hunters" && x.role === "hunter");
       return { started: g.started, mode: g.mode, players: g.nplayers, role: x.startRole, dist: x.dist || 0, result: g.winner === "runners" || g.winner === "hunters" ? (won ? "won" : "lost") : "unfinished" };
     });
     return { player: { name: p.name, since: p.first, games: p.games, wins: p.wins, caught: p.caught, tags: p.tags, dist: p.dist }, games };
@@ -415,7 +437,7 @@ export class Hub extends DurableObject {
     if (p.ban_until != null && (p.ban_until === 0 || p.ban_until > Date.now())) return { error: "This player is banned. Send feedback to ask for deletion." };
     for (const g of this.q("SELECT gid, host, detail FROM games WHERE detail LIKE ?", '%"id":"' + p.id + '"%')) {
       const d = JSON.parse(g.detail), mine = d.find(x => x.id === p.id), wasHost = mine && g.host === mine.name;
-      for (const x of d) { if (x.id === p.id) { x.id = "deleted"; x.name = "Deleted"; } if (x.caughtBy === p.id) x.caughtBy = "deleted"; }
+      for (const x of d) { if (x.id === p.id) { x.id = "deleted"; x.name = "Deleted"; } if (x.caughtBy === p.id) x.caughtBy = "deleted"; if (x.was) x.was = x.was.map(i => i === p.id ? "deleted" : i); }
       this.sql.exec("UPDATE games SET detail = ?, host = ? WHERE gid = ?", JSON.stringify(d), wasHost ? "Deleted" : g.host, g.gid);
     }
     for (const q of ["DELETE FROM players WHERE id = ?", "DELETE FROM visits WHERE id = ?", "DELETE FROM feedback WHERE pid = ?"]) this.sql.exec(q, p.id);
