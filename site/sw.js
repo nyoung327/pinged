@@ -1,5 +1,5 @@
 // Lets Pinged open without a signal (training mode still works). Online, you always get the newest version.
-const CACHE = "pinged-6";
+const CACHE = "pinged-7";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png"];
 const LIBS = ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
 

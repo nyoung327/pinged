@@ -233,6 +233,10 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
 .abil button span{font-size:12px;color:var(--mute)}
 .abil button.armed{border-color:var(--ping);background:rgba(255,210,63,.12)}
 .abil button:disabled{opacity:.4}
+.say{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:none;margin:0 -16px;padding:0 16px}
+.say button{flex:none;min-height:40px;padding:0 14px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);font-size:14px;font-weight:600}
+.say button:active{background:var(--ping);color:#14120a}
+#edge.miss{color:var(--hunt);font-weight:700}
 .tlist{display:flex;flex-direction:column}
 .trow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
 .trow:first-child{border-top:0}
@@ -343,6 +347,20 @@ details.cust summary::-webkit-details-marker{display:none}
   <div class="df"><button class="btn" data-act="d-undo">Undo</button><button class="btn" data-act="d-clear">Clear</button><button class="btn" data-act="d-cancel">Cancel</button><button class="btn pri" data-act="d-save" id="dSave" disabled>Save shape</button></div>
 </section>
 
+<!-- REPLAY -->
+<style>
+#rep{position:fixed;inset:0;z-index:1800;background:var(--bg);display:none;flex-direction:column}
+#rep.on{display:flex}
+#rep .dh{padding:calc(var(--st) + 12px) 16px 10px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
+#rep .dh b{font-family:var(--disp);font-size:22px;flex:1}
+#rmap{flex:1;position:relative;z-index:0;isolation:isolate}
+#rep .df{display:flex;align-items:center;gap:12px;padding:12px 16px calc(var(--sb) + 14px);border-top:1px solid var(--line)}
+#rep input{flex:1;accent-color:var(--ping);height:32px}
+#repT{font-family:var(--disp);font-weight:700;font-size:20px;min-width:62px;text-align:right}
+</style>
+<section id="rep" aria-label="Game replay"><div class="dh"><b>Replay</b><button class="btn sm" data-act="r-close">Close</button></div><div id="rmap"></div>
+  <div class="df"><button class="btn sm pri" data-act="r-play" id="repP" style="min-width:76px">Pause</button><input type="range" id="repS" min="0" max="1000" value="0" aria-label="Replay time"><span id="repT">0:00</span></div></section>
+
 <!-- RESULTS -->
 <style>
 #over{overflow-y:auto;padding:calc(var(--st) + 24px) 18px calc(var(--sb) + 24px)}
@@ -372,6 +390,10 @@ details.cust summary::-webkit-details-marker{display:none}
 .stat3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
 .stat3 div{background:var(--panel2);border-radius:12px;padding:10px 4px;text-align:center;font-size:12px}
 .stat3 b{display:block;font-family:var(--disp);font-size:20px;color:var(--ink);white-space:nowrap}
+.lvl{display:flex;align-items:baseline;gap:8px;color:var(--mute)}.lvl b{font-family:var(--disp);font-size:20px;color:var(--ping)}.lvl span{flex:1;color:var(--ink);font-weight:600}.lvl em{font-style:normal;font-size:13px}
+.bar{height:8px;border-radius:9px;background:var(--panel2);overflow:hidden;margin:6px 0 12px}.bar i{display:block;height:100%;background:var(--ping);border-radius:9px}
+.badges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}.badges span{border:1px dashed var(--line);border-radius:12px;padding:8px 4px;text-align:center;font-size:12px;font-weight:600}.badges small{display:block;font-weight:500;font-size:11px}
+.badges .got{border:1px solid var(--ping);color:var(--ink);background:rgba(255,210,63,.1)}.badges .got small{color:var(--ping)}
 .qr{background:#fff;border-radius:16px;padding:14px;margin:12px auto 0;width:min(100%,280px)}
 .qr svg{display:block;width:100%;height:auto}
 </style>
@@ -398,7 +420,7 @@ details.cust summary::-webkit-details-marker{display:none}
 {
 /* ---------- basics ---------- */
 const Q = new URLSearchParams(location.search), DEV = Q.has('dev') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname); // walking by tapping would be cheating on the real site
-const BUILD = 6;
+const BUILD = 7;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let SKEW = 0; // phone clock vs server clock, so a phone with the wrong time still pings on schedule
@@ -516,6 +538,9 @@ function ph() {
   const ht = t - c.head, k = Math.floor(ht / c.ping);
   return { p: 'hunt', t, k, left: c.head + c.dur - t, next: c.ping - (ht % c.ping) };
 }
+// powers: `used` holds the game time a power was last used. Returns 0 when it's ready, Infinity when it's gone for good.
+function wait(k) { const u = me.used[k], re = cfg().rech; if (u == null || u === false) return 0; if (!re || typeof u !== 'number') return Infinity; return Math.max(0, u + re - gt()); }
+const cd = (k, txt) => { const w = wait(k); return !w ? txt : w === Infinity ? 'Used' : `Back in <i data-cd="${k}">${fmt(w)}</i>`; };
 const view = () => me.role === 'hunter' ? 'hunter' : me.status === 'caught' ? 'spec' : 'runner';
 
 /* ---------- audio + haptics ---------- */
@@ -536,6 +561,7 @@ function sheetTo(m) { S.sheet = m; const e = $('#sheet'); e.classList.toggle('pe
 
 /* ---------- UI helpers ---------- */
 function show(id) { if (id === 'over' || id === 'home') $('#toasts').innerHTML = ''; document.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.id === id)); S.scr = id;
+  if (id === 'game' || id === 'home') closeRep();
   if (id === 'game') { sheetTo(innerHeight < 720 ? 'peek' : 'half'); initMap(); setTimeout(() => { if (S.map) { S.map.invalidateSize(); centerMe(); } }, 80); }
   if (id === 'lobby') { S.lview = null; S.lsig = null; initLmap(); setTimeout(() => S.lmap && S.lmap.invalidateSize(), 50); } }
 function toast(msg, cls = '', ms = 3200) { const d = document.createElement('div'); d.className = 'toast ' + cls; d.textContent = msg; $('#toasts').append(d);
@@ -574,7 +600,7 @@ async function enterRoom(code, create, tries = 0) {
   }
   history.replaceState(null, '', '#' + code);
   if (create) {
-    S.cfg = { host: me.id, state: 'lobby', mode: 'classic', ping: 120000, head: 120000, dur: 1800000, fuzzy: false, abil: true, zone: null, startAt: 0, pausedAt: null, pauseTotal: 0, v: 1 };
+    S.cfg = { host: me.id, state: 'lobby', mode: 'classic', ping: 120000, head: 120000, dur: 1800000, fuzzy: false, abil: true, rech: 600000, shrink: false, zone: null, startAt: 0, pausedAt: null, pauseTotal: 0, v: 1 };
     bus.pub('cfg', S.cfg, true);
   }
   const saved = bus.mine; // what the server remembers about me (role, caught, abilities used…)
@@ -624,14 +650,18 @@ function onMsg(sub, o) {
     const isNew = !S.P[id]; if (id === me.id && S.P[id] && (o.lastSeen || 0) < (S.P[id].lastSeen || 0)) return; S.P[id] = o;
     if (isNew && id !== me.id && S.scr !== 'home' && online(o)) feed(`<b>${esc(o.name)}</b> joined`);
     dirty(); return; }
-  if (kind === 'loc') { if (o) S.locs[id] = o; return; }
+  if (kind === 'loc') { if (o) { S.locs[id] = o; if (o.g === cfg().startAt) rec(id, o); } return; }
   if (kind === 'ping') { if (!o) { delete S.pings[id]; dirty(); return; } if (!inGameP(o)) return; onPing(id, o); return; }
   if (kind === 'ev') { if (o && (!o.g || o.g === cfg().startAt)) onEv(o); }
 }
+function rec(id, o, ping) { // positions for the replay after the game
+  const t = Math.round(o.t - cfg().startAt - (cfg().pauseTotal || 0)), R = S.rec = S.rec || {}, a = R[id] = R[id] || [], l = a[a.length - 1];
+  if (!ping && l && t - l[0] < 4000) return; if (a.length < 3000) a.push([t, o.lat, o.lng, ping ? 1 : 0]); }
 function onPing(id, o) {
   const arr = S.pings[id] = (S.pings[id] || []).filter(x => x.g === o.g);
   if (arr.some(x => x.t === o.t)) return;
   arr.push(o); arr.sort((a, b) => a.t - b.t); if (arr.length > 6) arr.shift();
+  if (o.lat != null && !o.ghost) rec(id, o, true);
   const p = S.P[id]; if (id !== me.id && p && now() - o.t < 20000) {
     if (view() !== 'runner') { const why = o.why === 'radar' ? ' (radar)' : o.why === 'zone' ? ' (left the zone!)' : '';
       if (o.ghost) feed(`<b>${esc(p.name)}</b> went ghost — no signal`); else feed(`<b>${esc(p.name)}</b> pinged${why}`);
@@ -639,6 +669,7 @@ function onPing(id, o) {
   }
   dirty();
 }
+const SAY = { runner: ['Hunter near me', 'Safe here', "I'm moving", 'Split up', 'Need help', 'Nice one'], hunter: ['I see one', 'On my way', 'Go left', 'Go right', 'Surround them', 'Nice one'] };
 function onEv(e) {
   const P = S.P, nm = id => esc((P[id] || {}).name || (id === me.id ? me.name : 'Someone'));
   if (e.type === 'tag' && e.to === me.id && view() === 'runner' && !S.pend.has(e.from)) {
@@ -648,6 +679,8 @@ function onEv(e) {
       { label: 'No, they missed', fn: () => { S.pend.delete(e.from); if (view() === 'runner') S.bus.pub('ev', { type: 'tagNo', from: me.id, to: e.from, g: cfg().startAt }); } }]);
     return;
   }
+  if (e.type === 'say') { const t = (SAY[me.role] || [])[e.i]; if (!t || e.from === me.id) return; const n = (P[e.from] || {}).name || 'Teammate';
+    S.said = { t: now(), text: n + ': ' + t }; feed(`<b>${esc(n)}</b>: ${esc(t)}`); toast(S.said.text, me.role === 'hunter' ? 'hunt' : 'run', 5000); buzz([60, 40, 60]); beep(988, .09); return; }
   if (e.type === 'tagNo' && e.to === me.id) { toast(`${(P[e.from] || {}).name || 'Runner'} says you missed`, 'hunt'); return; }
   if (e.type === 'caught') { const by = e.by ? ` by <b>${nm(e.by)}</b>` : ''; feed(`<b>${nm(e.id)}</b> was caught${by}`);
     if (e.id !== me.id) { toast(`${(P[e.id] || {}).name || 'A runner'} was caught!`, 'hunt'); view() === 'runner' ? sfx.bad() : sfx.good(); } return; }
@@ -676,7 +709,7 @@ function routeByState(first) {
   }
   if (c.state === 'live' || c.state === 'over') {
     if (me.g !== c.startAt) { me.g = c.startAt; me.status = 'active'; me.used = {}; me.dist = 0; me.startRole = me.role; me.caughtAt = null; me.caughtBy = null; me.infected = false;
-      S.lastK = -99; S.target = null; S.hsnap = {}; S.hsK = null; S.pend.clear(); S.fitK = null; S.cdBeep = null; S.ghostK = S.decoyK = null; S.feed = []; S.pings = {}; S.warned = -1; pubMe(); if (!first) feed('Game started');  show('game'); }
+      S.lastK = -99; S.target = null; S.hsnap = {}; S.hsK = null; S.pend.clear(); S.fitK = null; S.cdBeep = null; S.ghostK = S.decoyK = null; S.feed = []; S.pings = {}; S.rec = {}; S.warned = -1; pubMe(); if (!first) feed('Game started');  show('game'); }
     if (S.scr !== 'game' && S.scr !== 'over') show('game');
     wake();
   }
@@ -696,6 +729,7 @@ function onPos(lat, lng, acc, sim, hd, spd) {
   if (prev && me.g && ph().p !== 'lobby' && (acc || 0) < 80) { const d = dist(prev, S.loc); if (d > Math.max(2, (acc || 0) / 4) && d < 200) me.dist += d; }
   const band = acc <= 30 ? 'good' : acc <= 80 ? 'ok' : 'bad'; if (band !== S.gpsBand) { S.gpsBand = band; if (S.code && S.bus) pubMe(); }
   if (S.map && S.firstFix) { S.firstFix = false; syncMe(); centerMe(17); }
+  if (me.g && me.role === 'runner' && me.status === 'active' && ['head', 'hunt'].includes(ph().p) && !cfg().pausedAt) rec(me.id, { t: now(), lat, lng });
   syncMe(); followMe();
 }
 setInterval(() => { // tap-to-walk (practice/dev)
@@ -750,6 +784,12 @@ function divMk(cls, color, label, sub, extra = '') {
 function upsert(key, make, update) { let m = S.mk[key]; if (!m) { m = S.mk[key] = make(); m.addTo(S.map); } else if (update) update(m); m._seen = true; return m; }
 function inPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [yi, xi] = pts[i], [yj, xj] = pts[j];
   if ((yi > p.lat) !== (yj > p.lat) && p.lng < (xj - xi) * (p.lat - yi) / (yj - yi) + xi) c = !c; } return c; }
+// The boundary right now. With "shrinking" on, a circle closes in to a fifth of its size by the end of the game.
+function zoneNow(t = gt()) {
+  const c = cfg(), z = c.zone; if (!z || z.pts || !c.shrink || !c.startAt || c.state === 'lobby') return z;
+  const f = Math.min(1, Math.max(0, (t - c.head) / c.dur)), end = Math.max(Math.min(50, z.r), z.r * .2);
+  return { lat: z.lat, lng: z.lng, r: Math.round(z.r - (z.r - end) * f) };
+}
 const inZone = (z, p) => z.pts ? inPoly(p, z.pts) : dist(p, z) <= z.r;
 const zoneRing = z => z.pts ? z.pts : circlePts(z, z.r);
 const zoneLayer = (z, o = {}) => z.pts ? L.polygon(z.pts, { color: '#ffd23f', weight: 2, dashArray: '8 8', fill: false, interactive: false, ...o }) : L.circle([z.lat, z.lng], { radius: z.r, color: '#ffd23f', weight: 2, dashArray: '8 8', fill: false, interactive: false, ...o });
@@ -773,12 +813,13 @@ function syncMap() {
   if (!S.map) return; const c = cfg(), v = view(), P = ph();
   for (const k in S.mk) S.mk[k]._seen = false;
   syncMe();
-  if (c.zone) {
-    const sig = JSON.stringify(c.zone), W = [[89, -360], [89, 360], [-89, 360], [-89, -360]];
-    upsert('mask', () => { const m = L.polygon([W, zoneRing(c.zone)], { stroke: false, fillColor: '#000', fillOpacity: .38, interactive: false }); m._sig = sig; return m; },
-      m => { if (m._sig !== sig) { m.setLatLngs([W, zoneRing(c.zone)]); m._sig = sig; } });
+  const Z = zoneNow();
+  if (Z) {
+    const sig = JSON.stringify(Z), W = [[89, -360], [89, 360], [-89, 360], [-89, -360]];
+    upsert('mask', () => { const m = L.polygon([W, zoneRing(Z)], { stroke: false, fillColor: '#000', fillOpacity: .38, interactive: false }); m._sig = sig; return m; },
+      m => { if (m._sig !== sig) { m.setLatLngs([W, zoneRing(Z)]); m._sig = sig; } });
     if (S.mk.zone && S.mk.zone._sig !== sig) { S.mk.zone.remove(); delete S.mk.zone; }
-    upsert('zone', () => { const m = zoneLayer(c.zone); m._sig = sig; return m; });
+    upsert('zone', () => { const m = zoneLayer(Z); m._sig = sig; return m; });
   }
   if (P.p !== 'lobby') {
     for (const p of players()) {
@@ -860,6 +901,7 @@ const OPT = {
   head: [[30000, '30s'], [60000, '1 min'], [120000, '2 min'], [180000, '3 min'], [300000, '5 min']],
   dur: [[600000, '10m'], [1200000, '20m'], [1800000, '30m'], [2700000, '45m'], [3600000, '1h'], [5400000, '1.5h']],
   mode: [['classic', 'Classic'], ['infection', 'Infection']],
+  rech: [[0, 'Never'], [300000, '5 min'], [600000, '10 min'], [900000, '15 min']], shrink: [[false, 'Stays put'], [true, 'Shrinks']],
   fuzzy: [[false, 'Exact'], [true, 'Fuzzy']], abil: [[true, 'On'], [false, 'Off']],
   zone: [[0, 'None'], [250], [500], [1000], [2000]],
   hv: [['off', 'Hidden'], ['ping', 'On each ping'], ['live', 'Live']]
@@ -871,7 +913,7 @@ const zoneTxt = z => !z ? 'No zone' : z.pts ? 'Drawn zone' : dL(z.r) + ' zone';
 if (DEV) { OPT.ping.unshift([15000, '15s'], [30000, '30s']); OPT.head.unshift([8000, '8s']); OPT.dur.unshift([90000, '1.5m'], [180000, '3m']); }
 const HELP = { mode: { classic: 'Caught runners are out and watch the map.', infection: 'Caught runners turn into hunters.' },
   fuzzy: { false: 'Pings show the exact spot.', true: 'Pings show a circle that shrinks as the game goes on.' },
-  abil: { true: 'Runners get Ghost + Decoy. Hunters get Radar + Scan. One use each.', false: 'Pure manhunt, no powers.' },
+  abil: { true: 'Runners get Ghost + Decoy. Hunters get Radar + Scan.', false: 'Pure manhunt, no powers.' },
   hv: { off: 'Runners only feel hunters through the heartbeat.', ping: 'Runners see where every hunter was at each ping.', live: 'Runners see hunters move on the map in real time.' } };
 const HVTXT = { off: 'Hunters hidden', ping: 'Hunters shown on pings', live: 'Hunters shown live' };
 const gpsPill = p => p.gps == null ? '' : p.gps < 0 ? '<span class="gps bad">No GPS</span>' : p.gps <= 30 ? `<span class="gps good">±${dA(p.gps)}</span>` : p.gps <= 80 ? `<span class="gps ok">±${dA(p.gps)}</span>` : '<span class="gps bad">Weak GPS</span>';
@@ -895,7 +937,7 @@ function renderLobby() {
   const poly = !!(c.zone && c.zone.pts), zr = c.zone ? (poly ? -1 : c.zone.r) : 0;
   const pre = PRESETS.find(x => x[3].ping === c.ping && x[3].head === c.head && x[3].dur === c.dur);
   const lab = (k, v) => (OPT[k].find(o => String(o[0]) === String(v)) || [0, durL(v)])[1];
-  const chips = `<div class="rules"><span>${c.mode === 'infection' ? 'Infection' : 'Classic'}</span><span>${lab('dur', c.dur)} game</span><span>Ping every ${lab('ping', c.ping)}</span><span>${durL(c.head)} head start</span><span>${c.fuzzy ? 'Fuzzy' : 'Exact'} pings</span><span>Abilities ${c.abil !== false ? 'on' : 'off'}</span><span>${HVTXT[c.hv || 'off']}</span></div>`;
+  const chips = `<div class="rules"><span>${c.mode === 'infection' ? 'Infection' : 'Classic'}</span><span>${lab('dur', c.dur)} game</span><span>Ping every ${lab('ping', c.ping)}</span><span>${durL(c.head)} head start</span><span>${c.fuzzy ? 'Fuzzy' : 'Exact'} pings</span><span>Powers ${c.abil === false ? 'off' : c.rech ? 'every ' + durL(c.rech) : 'once each'}</span>${c.shrink && zr > 0 ? '<span>Shrinking zone</span>' : ''}<span>${HVTXT[c.hv || 'off']}</span></div>`;
   const help = t => `<div class="mute" style="font-size:13px">${t}</div>`;
   put('#sets', host ? `
     <div class="set"><div class="seg">${PRESETS.map(x => `<button data-act="preset" data-v="${x[0]}" class="${pre && pre[0] === x[0] ? 'sel' : ''}">${x[1]}</button>`).join('')}${pre ? '' : '<button class="sel">Custom</button>'}</div></div>
@@ -906,12 +948,14 @@ function renderLobby() {
       <div class="set"><div class="lbl">Ping every</div>${seg('ping', c.ping)}</div>
       <div class="set"><div class="lbl">Runner head start</div>${seg('head', c.head)}</div>
       <div class="set"><div class="lbl">Ping style</div>${seg('fuzzy', !!c.fuzzy)}${help(HELP.fuzzy[!!c.fuzzy])}</div>
-      <div class="set"><div class="lbl">Abilities</div>${seg('abil', c.abil !== false)}${help(HELP.abil[c.abil !== false])}</div>
+      <div class="set"><div class="lbl">Powers</div>${seg('abil', c.abil !== false)}${help(HELP.abil[c.abil !== false])}</div>
+      ${c.abil !== false ? `<div class="set"><div class="lbl">Powers recharge after</div>${seg('rech', c.rech || 0)}</div>` : ''}
       <div class="set"><div class="lbl">Can runners see hunters?</div>${seg('hv', c.hv || 'off')}${help(HELP.hv[c.hv || 'off'])}</div>
     </details>` : chips + `<div style="margin-top:10px">${help(HELP.mode[c.mode] + ' ' + HELP.fuzzy[!!c.fuzzy] + ' ' + HELP.hv[c.hv || 'off'])}</div>`);
   put('#area', (host ? `${poly ? seg('zone', 0, '').replace('class="sel">None', '>None') : seg('zone', zr)}
       <div class="seg" style="margin-top:6px"><button data-act="draw" class="${poly ? 'sel' : ''}">${poly ? 'Edit drawn shape' : 'Draw your own'}</button>${zr > 0 ? '<button data-act="zonehere">Re-center on me</button>' : ''}</div>` : `<div class="rules"><span>${zoneTxt(c.zone)}</span></div>`)
-    + `<div style="margin-top:8px">${help(zr ? `Runners who leave the ${poly ? 'shape' : 'circle'} get pinged instantly.` : 'No boundary. Agree on one out loud.')}</div>`);
+    + (host && zr > 0 ? `<div style="margin-top:6px">${seg('shrink', !!c.shrink)}</div>` : '')
+    + `<div style="margin-top:8px">${help(zr > 0 && c.shrink ? 'The circle slowly closes to a fifth of its size. Runners outside it get pinged instantly.' : zr ? `Runners who leave the ${poly ? 'shape' : 'circle'} get pinged instantly.` : 'No boundary. Agree on one out loud.')}</div>`);
   $('#lmap').hidden = !S.loc && !c.zone; initLmap();
   if (S.lmap && !$('#lmap').hidden) {
     (S.lx || []).forEach(x => x.remove()); S.lx = [];
@@ -943,12 +987,14 @@ function renderSheet() {
     h += `<div class="heart" id="heart"><svg class="hicon" viewBox="0 0 24 24" fill="#ff3b55"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21Z"/></svg><div><div class="hv" id="hv">—</div><div class="hs" id="hs">Hunter proximity</div></div></div>`;
     if (c.hv && c.hv !== 'off') h += `<div class="mute" style="font-size:13px">${c.hv === 'live' ? 'Hunters are shown live on your map (red).' : 'Red squares show where hunters were at the last ping.'}</div>`;
     h += `<div class="mute" style="font-size:13px" id="myPing">${lastMine ? (lastMine.ghost ? 'Last ping was ghosted' : 'You were last pinged ' + ago(lastMine.t)) : 'Not pinged yet'}</div>`;
-    if (A) h += `<div class="abil"><button data-act="ghost" ${me.used.ghost ? 'disabled' : ''} class="${S.ghostK != null ? 'armed' : ''}"><svg class="ico" viewBox="0 0 24 24"><path d="M5 21V10a7 7 0 0 1 14 0v11l-3.5-2.5L12 21l-3.5-2.5Z"/><path d="M9.5 10v.1M14.5 10v.1"/></svg><div><b>Ghost</b><span>${me.used.ghost ? (S.ghostK != null ? 'Armed for next ping' : 'Used') : 'Hide your next ping'}</span></div></button>
-      <button data-act="decoy" ${me.used.decoy ? 'disabled' : ''} class="${S.decoyK != null ? 'armed' : ''}"><svg class="ico" viewBox="0 0 24 24"><circle cx="7" cy="17" r="3"/><circle cx="18" cy="6" r="3" stroke-dasharray="2.5 3"/><path d="m10 14 5-5"/></svg><div><b>Decoy</b><span>${me.used.decoy ? (S.decoyK != null ? 'Armed for next ping' : 'Used') : 'Next ping lands far from you'}</span></div></button></div>`;
+    if (c.zone) h += '<div class="mute" style="font-size:13px" id="edge"></div>';
+    if (A) h += `<div class="abil"><button data-act="ghost" ${wait('ghost') || S.ghostK != null ? 'disabled' : ''} class="${S.ghostK != null ? 'armed' : ''}"><svg class="ico" viewBox="0 0 24 24"><path d="M5 21V10a7 7 0 0 1 14 0v11l-3.5-2.5L12 21l-3.5-2.5Z"/><path d="M9.5 10v.1M14.5 10v.1"/></svg><div><b>Ghost</b><span>${S.ghostK != null ? 'Armed for next ping' : cd('ghost', 'Hide your next ping')}</span></div></button>
+      <button data-act="decoy" ${wait('decoy') || S.decoyK != null ? 'disabled' : ''} class="${S.decoyK != null ? 'armed' : ''}"><svg class="ico" viewBox="0 0 24 24"><circle cx="7" cy="17" r="3"/><circle cx="18" cy="6" r="3" stroke-dasharray="2.5 3"/><path d="m10 14 5-5"/></svg><div><b>Decoy</b><span>${S.decoyK != null ? 'Armed for next ping' : cd('decoy', 'Next ping lands far from you')}</span></div></button></div>`;
   }
-  if (v === 'hunter' && A) h += `<div class="abil"><button data-act="radar" ${me.used.radar || P.p !== 'hunt' ? 'disabled' : ''}><svg class="ico" viewBox="0 0 24 24"><path d="M12 12 19 5"/><path d="M20.5 9A9 9 0 1 1 15 3.5"/><path d="M15.5 12A3.5 3.5 0 1 1 12 8.5"/></svg><div><b>Radar</b><span>${me.used.radar ? 'Used' : 'Ping every runner now'}</span></div></button>
-      <button data-act="scan" ${me.used.scan || P.p !== 'hunt' ? 'disabled' : ''}><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 5 5"/></svg><div><b>Scan</b><span>${me.used.scan ? 'Used' : 'Count runners within ' + dL(200)}</span></div></button></div>`;
+  if (v === 'hunter' && A) h += `<div class="abil"><button data-act="radar" ${wait('radar') || P.p !== 'hunt' ? 'disabled' : ''}><svg class="ico" viewBox="0 0 24 24"><path d="M12 12 19 5"/><path d="M20.5 9A9 9 0 1 1 15 3.5"/><path d="M15.5 12A3.5 3.5 0 1 1 12 8.5"/></svg><div><b>Radar</b><span>${cd('radar', 'Ping every runner now')}</span></div></button>
+      <button data-act="scan" ${wait('scan') || P.p !== 'hunt' ? 'disabled' : ''}><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 5 5"/></svg><div><b>Scan</b><span>${cd('scan', 'Count runners within ' + dL(200))}</span></div></button></div>`;
   const outP = p => p.status === 'caught' || p.role === 'hunter', far = p => { const l = lastPing(p.id); return l && S.loc ? dist(S.loc, l) : 1e9; };
+  if (v !== 'spec' && P.p !== 'count' && players().some(p => p.id !== me.id && p.role === me.role && !p.bot)) h += `<div class="sec">Tell your team</div><div class="say">${SAY[v].map((t, i) => `<button data-act="say" data-i="${i}">${t}</button>`).join('')}</div>`;
   const runners = players().filter(p => p.startRole === 'runner' && p.id !== me.id).sort((x, y) => outP(x) - outP(y) || (v === 'runner' ? 0 : far(x) - far(y))); // closest first, caught last
   const hunters = players().filter(p => p.role === 'hunter' && p.id !== me.id);
   if (runners.length) {
@@ -982,6 +1028,9 @@ function tickUI() {
   if (P.p === 'hunt') { frac = P.next / c.ping; txt = fmt(P.next); } else if (P.p === 'head') { frac = 1; txt = fmt(P.left); }
   $('#ringC').setAttribute('stroke-dashoffset', String(C * (1 - frac))); $('#ringC').setAttribute('stroke', P.p === 'hunt' && P.next < 10000 ? '#ff3b55' : '#ffd23f');
   $('#ringV').innerHTML = `${txt}<small>${P.p === 'head' ? '1ST PING' : 'PING IN'}</small>`;
+  document.querySelectorAll('[data-cd]').forEach(e => { const w = wait(e.dataset.cd); if (w) e.textContent = fmt(w); else { e.removeAttribute('data-cd'); dirty(); toast('Power ready again', 'ping'); } });
+  const ed = $('#edge'), z = zoneNow(); if (ed && z && S.loc) { const d = z.pts ? null : z.r - dist(S.loc, z), inn = inZone(z, S.loc); ed.classList.toggle('miss', !inn);
+    ed.textContent = !inn ? 'You are outside the boundary. Get back in!' : d == null ? 'You are inside the boundary' : `${c.shrink ? 'Shrinking boundary' : 'Boundary'}: ${fmtD(d)} away`; }
   document.querySelectorAll('[data-ago]').forEach(e => e.textContent = ago(+e.dataset.ago));
   if (S.loc) document.querySelectorAll('[data-dir]').forEach(e => { const [la, ln] = e.dataset.dir.split(','), br = bearing(S.loc, { lat: +la, lng: +ln }); const a = e.querySelector('.arrow'); if (a) a.style.transform = `rotate(${Math.round(br)}deg)`; const t = e.querySelector('b'); if (t) t.textContent = compass(br); });
   if (S.loc) document.querySelectorAll('[data-dist]').forEach(e => { const [la, ln] = e.dataset.dist.split(','); e.textContent = fmtD(dist(S.loc, { lat: +la, lng: +ln })); });
@@ -1025,10 +1074,10 @@ setInterval(() => {
   if (P.p === 'hunt' && v === 'runner') {
     if (P.k > S.lastK) { S.lastK = P.k; doPing('scheduled', P.k); }
     if (P.next <= 10000 && S.warned !== P.k) { S.warned = P.k; const b = $('#warnB'); b.textContent = 'Ping in 10 seconds'; b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 4000); sfx.warn(); buzz([80, 60, 80]); }
-    if (c.zone && S.loc && !inZone(c.zone, S.loc) && now() - S.lastZonePing > 30000) { S.lastZonePing = now(); toast('Out of bounds! You just got pinged.', 'hunt', 4000); doPing('zone'); }
+    if (c.zone && S.loc && !inZone(zoneNow(), S.loc) && now() - S.lastZonePing > 30000) { S.lastZonePing = now(); toast('Out of bounds! You just got pinged.', 'hunt', 4000); doPing('zone'); }
   }
   if ((P.p === 'hunt' || P.p === 'head') && v === 'hunter' && S.loc && now() - S.lastLocPub > 3000) { S.lastLocPub = now(); S.bus.pub('loc/' + me.id, { g: c.startAt, t: now(), lat: S.loc.lat, lng: S.loc.lng }, false); }
-  if (v === 'hunter' && c.zone && S.loc && !inZone(c.zone, S.loc) && now() - (S.hz || 0) > 60000) { S.hz = now(); toast('You are outside the boundary', 'ping'); }
+  if (v === 'hunter' && c.zone && S.loc && !inZone(zoneNow(), S.loc) && now() - (S.hz || 0) > 60000) { S.hz = now(); toast('You are outside the boundary', 'ping'); }
   if (S.scan && now() > S.scan.until) { const n = S.scan.got.length; toast(`Scan: ${n} runner${n === 1 ? '' : 's'} within ${dL(200)}`, n ? 'hunt' : '', 5000); feed(`Your scan found <b>${n}</b> runner${n === 1 ? '' : 's'} within ${dL(200)}`); S.scan = null; }
   if (isHost() && P.p === 'over' && c.state === 'live') setCfg({ state: 'over', winner: P.winner, endT: P.t });
   if (S.scr === 'game') { tickUI(); syncMap(); pocketTick(); }
@@ -1075,8 +1124,11 @@ function endGame(P) {
   const rows = ps.sort((a, b) => (a.startRole > b.startRole ? -1 : 1)).map(p => {
     const out = p.startRole === 'runner' ? ((p.status === 'caught' || p.infected) ? `${p.infected ? 'Infected' : 'Caught'} at ${fmt(Math.max(0, (p.caughtAt || 0) - c.head))}${p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : ''}` : 'Survived') : 'Hunter';
     return `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}${p.id === me.id ? ' (you)' : ''}</b><span>${out} · ${fmtD(p.dist || 0)} moved</span></div><span class="pill ${p.startRole === 'runner' ? 'run' : 'hunt'}">${p.startRole === 'runner' ? 'Runner' : 'Hunter'}</span></div>`; }).join('');
-  $('#overIn').innerHTML = `<div class="win ${win}"><h2>${win === 'runners' ? 'RUNNERS WIN' : win === 'admin' ? 'GAME ENDED' : 'HUNTERS WIN'}</h2><p>${win === 'admin' ? 'An admin ended this game.' : iWon ? 'You won.' : 'Better luck next round.'}</p></div>
-    <div id="overBtn"></div>
+  S.rep = { rec: S.rec || {}, ps: ps.map(p => ({ ...p })), end: Math.max(1000, P.t), head: c.head, zone: c.zone, rAt: c.shrink && c.zone && !c.zone.pts ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => zoneNow(i / 10 * P.t).r) : null };
+  const canRep = Object.values(S.rep.rec).reduce((n, a) => n + a.length, 0) > 2;
+  const xp = S.practice ? 0 : 50 + (iWon ? 100 : 0) + 40 * ps.filter(p => p.caughtBy === me.id).length + Math.floor((me.dist || 0) / 100);
+  $('#overIn').innerHTML = `<div class="win ${win}"><h2>${win === 'runners' ? 'RUNNERS WIN' : win === 'admin' ? 'GAME ENDED' : 'HUNTERS WIN'}</h2><p>${win === 'admin' ? 'An admin ended this game.' : iWon ? 'You won.' : 'Better luck next round.'}${xp ? ` +${xp} XP` : ''}</p></div>
+    <div id="overBtn"></div>${canRep ? '<button class="btn" data-act="replay">Watch the replay</button>' : ''}
     ${mvps(ps, c)}
     <div class="stats"><div><b>${fmt(Math.max(0, Math.min(P.t, c.head + c.dur) - c.head))}</b><span>hunt time</span></div><div><b>${caught}/${total}</b><span>runners caught</span></div><div><b>${fmtD(me.dist)}</b><span>you moved</span></div></div>
     <div class="card"><div class="tlist">${rows}</div></div>
@@ -1099,6 +1151,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; audioOn();
   const a = b.dataset.act, c = cfg(), P = ph();
   if (a.startsWith('d-')) return drawAct(a);
+  if (a === 'replay') return openRep();
+  if (a === 'r-close') return closeRep();
+  if (a === 'r-play') { if (RP.f >= 1) RP.f = 0; RP.on = !RP.on; return drawRep(); }
   if (a === 'm') { const fn = mFns[+b.dataset.i]; closeModal(); fn && fn(); return; }
   if (a === 'create') { if (!needName()) return; safety(() => enterRoom(newCode(), true)); }
   if (a === 'join') { if (!needName()) return; const code = $('#jc').value.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Codes are 6 letters/numbers', 'hunt'); return; } safety(() => enterRoom(code, false)); }
@@ -1118,7 +1173,7 @@ document.addEventListener('click', e => {
   if (a === 'role') { if (c.state !== 'lobby') return; me.role = b.dataset.v; pubMe(); }
   if (a === 'set' && isHost()) { const k = b.dataset.k; let v = b.dataset.v;
     if (k === 'mode' || k === 'hv') return setCfg({ [k]: v });
-    if (k === 'fuzzy' || k === 'abil') return setCfg({ [k]: v === 'true' });
+    if (k === 'fuzzy' || k === 'abil' || k === 'shrink') return setCfg({ [k]: v === 'true' });
     if (k === 'zone') { v = +v; if (!v) return setCfg({ zone: null }); const ctr = S.loc || (c.zone) || null; if (!ctr) { toast('Need your location to set a boundary', 'hunt'); return; } return setCfg({ zone: { lat: ctr.lat, lng: ctr.lng, r: v } }); }
     setCfg({ [k]: +v }); }
   if (a === 'zonehere' && isHost() && S.loc && c.zone && !c.zone.pts) setCfg({ zone: { lat: S.loc.lat, lng: S.loc.lng, r: c.zone.r } });
@@ -1147,10 +1202,11 @@ document.addEventListener('click', e => {
     const l = (S.pings[id] || []).slice(-1)[0], far = S.loc && l && l.lat != null && !l.r && dist(S.loc, l) > 300 && now() - l.t < 60000;
     modal('Tag ' + p.name + '?', far ? 'Their last ping is far from you. Only tag if you touched them.' : 'Only if you actually touched them. They have to confirm.', [
       { label: 'Send tag', cls: 'hunt', fn: () => { S.bus.pub('ev', { type: 'tag', from: me.id, to: id, g: c.startAt }); toast('Tag sent — waiting for ' + p.name); } }, { label: 'Cancel' }]); }
-  if (a === 'ghost' && !me.used.ghost) { me.used.ghost = true; S.ghostK = 1; pubMe(); toast('Ghost armed. Your next ping is hidden.', 'run'); }
-  if (a === 'decoy' && !me.used.decoy) { me.used.decoy = true; S.decoyK = 1; pubMe(); toast('Decoy armed. Next ping is fake.', 'run'); }
-  if (a === 'radar' && !me.used.radar && P.p === 'hunt') { me.used.radar = true; pubMe(); S.bus.pub('ev', { type: 'radar', from: me.id, g: c.startAt }); toast('Radar fired — fresh pings incoming', 'hunt'); }
-  if (a === 'scan' && !me.used.scan && P.p === 'hunt') { if (!S.loc) { toast('Need your location to scan'); return; } me.used.scan = true; pubMe(); const sid = rand(8);
+  if (a === 'say' && S.bus) { if (now() - (S.sayAt || 0) < 3000) return toast('Give it a second'); S.sayAt = now(); S.bus.pub('ev', { type: 'say', from: me.id, i: +b.dataset.i, g: c.startAt }); feed('You: ' + esc(b.textContent)); toast('Sent to your team'); }
+  if (a === 'ghost' && !wait('ghost') && S.ghostK == null) { me.used.ghost = gt(); S.ghostK = 1; pubMe(); toast('Ghost armed. Your next ping is hidden.', 'run'); }
+  if (a === 'decoy' && !wait('decoy') && S.decoyK == null) { me.used.decoy = gt(); S.decoyK = 1; pubMe(); toast('Decoy armed. Next ping is fake.', 'run'); }
+  if (a === 'radar' && !wait('radar') && P.p === 'hunt') { me.used.radar = gt(); pubMe(); S.bus.pub('ev', { type: 'radar', from: me.id, g: c.startAt }); toast('Radar fired — fresh pings incoming', 'hunt'); }
+  if (a === 'scan' && !wait('scan') && P.p === 'hunt') { if (!S.loc) { toast('Need your location to scan'); return; } me.used.scan = gt(); pubMe(); const sid = rand(8);
     S.scan = { sid, got: [], until: now() + 4000 }; S.bus.pub('ev', { type: 'scan', sid, from: me.id, lat: S.loc.lat, lng: S.loc.lng, g: c.startAt }); toast('Scanning ' + dL(200) + '…'); }
   if (a === 'pause' && P.p !== 'over' && P.p !== 'lobby' && !c.pausedAt) modal('Safety pause?', 'Freezes the clock and pings for everyone. Use it for cars, injuries, or anything sketchy.', [
     { label: 'Pause for everyone', cls: 'pri', fn: () => { setCfg({ pausedAt: now(), pausedBy: me.id }); S.bus.pub('ev', { type: 'pause', by: me.id, g: c.startAt }); } }, { label: 'Cancel' }]);
@@ -1198,7 +1254,7 @@ function pocketTick() {
   $('#pkT').textContent = P.p === 'hunt' ? fmt(P.next) : fmt(P.left || 0);
   const ask = $('#modal').classList.contains('on'), near = v === 'runner' ? S.band : 0;
   s.classList.toggle('hot', !!(ask || near));
-  s.textContent = ask ? 'You have a message. Hold to open.' : near ? 'Hunter within ' + dL([0, 200, 100, 50][near]) : P.p === 'hunt' ? fmt(P.left) + ' left in the game. Your GPS is still on.' : 'Your GPS is still on.';
+  s.textContent = ask ? 'You have a message. Hold to open.' : S.said && now() - S.said.t < 8000 ? S.said.text : near ? 'Hunter within ' + dL([0, 200, 100, 50][near]) : P.p === 'hunt' ? fmt(P.left) + ' left in the game. Your GPS is still on.' : 'Your GPS is still on.';
 }
 { const h = $('#hold'); let t0 = 0, raf = 0;
   const step = () => { const f = Math.min(1, (performance.now() - t0) / 900); h.style.setProperty('--p', f * 100 + '%'); if (f >= 1) { stop(); buzz(40); pocket(false); } else raf = requestAnimationFrame(step); };
@@ -1208,13 +1264,51 @@ function pocketTick() {
   h.addEventListener('contextmenu', e => e.preventDefault());
   h.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { t0 = performance.now(); step(); } }); h.addEventListener('keyup', stop); }
 
+/* ---------- replay ---------- */
+const RP = { map: null, f: 0, on: false, t: null, ly: {} };
+function openRep() {
+  if (typeof L === 'undefined') return toast('The map could not load', 'hunt');
+  $('#rep').classList.add('on');
+  if (!RP.map) { RP.map = L.map('rmap', { zoomControl: false }); RP.map.attributionControl.setPrefix(false); RP.tile = setTiles(RP.map, null, 'dark'); }
+  for (const k in RP.ly) RP.ly[k].remove(); RP.ly = {};
+  const R = S.rep, pts = Object.values(R.rec).flat().map(x => [x[1], x[2]]);
+  setTimeout(() => { RP.map.invalidateSize(); RP.map.fitBounds(L.latLngBounds(pts), { padding: [50, 50], maxZoom: 18, animate: false }); if (R.zone) RP.ly.zone = zoneLayer(R.zone).addTo(RP.map); RP.f = 0; RP.on = true; drawRep(); }, 60);
+  clearInterval(RP.t); RP.t = setInterval(() => { if (!RP.on) return; RP.f = Math.min(1, RP.f + .1 / 25); if (RP.f >= 1) RP.on = false; drawRep(); }, 100); // whole game in 25 seconds
+}
+function closeRep() { clearInterval(RP.t); RP.on = false; $('#rep').classList.remove('on'); }
+function drawRep() {
+  const R = S.rep, T = RP.f * R.end; $('#repS').value = Math.round(RP.f * 1000); $('#repT').textContent = fmt(T); $('#repP').textContent = RP.on ? 'Pause' : 'Play';
+  const put = (k, make, upd) => { if (RP.ly[k]) upd(RP.ly[k]); else RP.ly[k] = make().addTo(RP.map); };
+  if (R.rAt && RP.ly.zone) { const x = RP.f * 10, i = Math.min(9, Math.floor(x)); RP.ly.zone.setRadius(R.rAt[i] + (R.rAt[i + 1] - R.rAt[i]) * (x - i)); }
+  for (const p of R.ps) {
+    const a = (R.rec[p.id] || []).filter(x => x[0] <= T), out = p.startRole === 'runner' && p.caughtAt != null && (p.status === 'caught' || p.infected) && T >= p.caughtAt;
+    const hunter = p.startRole === 'hunter' || (out && p.infected), col = hunter ? '#ff3b55' : out ? '#777777' : '#3ad1ff', key = p.id + (out ? 'o' : '');
+    for (const k of ['m', 'l']) for (const o of ['', 'o']) { const q = k + p.id + o; if (RP.ly[q] && (k + key !== q || !a.length)) { RP.ly[q].remove(); delete RP.ly[q]; } }
+    if (!a.length) continue; const ll = a.map(x => [x[1], x[2]]), last = ll[ll.length - 1];
+    put('l' + key, () => L.polyline(ll, { color: col, weight: 3, opacity: .55, interactive: false }), m => m.setLatLngs(ll));
+    put('m' + key, () => L.marker(last, { icon: divMk(hunter ? 'hunter' : '', col, p.id === me.id ? 'You' : p.name, out && !p.infected ? 'caught' : null), interactive: false }), m => m.setLatLng(last));
+  }
+}
+$('#repS').addEventListener('input', e => { RP.on = false; RP.f = e.target.value / 1000; drawRep(); });
+
+/* ---------- levels and badges (worked out from the stats the server keeps) ---------- */
+const xpOf = p => p.games * 50 + p.wins * 100 + p.tags * 40 + Math.floor(p.dist / 100), lvlXp = n => 75 * n * (n - 1); // XP needed to reach level n
+const lvlOf = xp => { let n = 1; while (xp >= lvlXp(n + 1)) n++; return n; };
+const RANKS = [[20, 'Legend'], [12, 'Phantom'], [8, 'Shadow'], [5, 'Tracker'], [3, 'Scout'], [1, 'Rookie']];
+const BADGES = [['First hunt', 'games', 1], ['Regular', 'games', 10], ['Veteran', 'games', 50], ['Winner', 'wins', 1], ['Champion', 'wins', 10], ['Got one', 'tags', 1], ['Bounty hunter', 'tags', 25], ['On the move', 'dist', 10000], ['Marathoner', 'dist', 42195]];
+function levelHtml(p) {
+  const xp = xpOf(p), n = lvlOf(xp), a = lvlXp(n), b = lvlXp(n + 1), word = { games: 'games', wins: 'wins', tags: 'tags' };
+  return `<div class="lvl"><b>Level ${n}</b><span>${RANKS.find(r => n >= r[0])[1]}</span><em>${xp - a} / ${b - a} XP</em></div><div class="bar"><i style="width:${Math.round((xp - a) / (b - a) * 100)}%"></i></div>
+    <div class="badges">${BADGES.map(([t, k, need]) => `<span class="${p[k] >= need ? 'got' : ''}">${t}<small>${p[k] >= need ? 'Earned' : k === 'dist' ? fmtD(p[k]) + ' of ' + fmtD(need) : p[k] + ' of ' + need + ' ' + word[k]}</small></span>`).join('')}</div>`;
+}
+
 /* ---------- my stats ---------- */
 const meReq = path => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: me.id, key: KEY }) }).then(r => r.json());
 async function statsBox() {
   let j; try { j = await meReq('/api/me'); } catch (e) { return toast("Can't load your stats without a connection", 'hunt'); }
   const p = j.player; if (!p || !p.games) return modal('My stats', 'Play a real game with friends and your wins, tags and distance show up here. Training rounds don\'t count.', [{ label: 'OK', cls: 'pri' }, ...(p ? [{ label: 'Delete my data', fn: forgetBox }] : [])]);
   const cell = (v, l) => `<div><b>${v}</b>${l}</div>`;
-  modal(p.name, `<div class="stat3">${cell(p.games, 'games')}${cell(p.wins, 'wins')}${cell(Math.round(p.wins / p.games * 100) + '%', 'win rate')}${cell(p.tags, 'tags made')}${cell(p.caught, 'times caught')}${cell(fmtD(p.dist), 'covered')}</div>
+  modal(p.name, levelHtml(p) + `<div class="stat3">${cell(p.games, 'games')}${cell(p.wins, 'wins')}${cell(Math.round(p.wins / p.games * 100) + '%', 'win rate')}${cell(p.tags, 'tags made')}${cell(p.caught, 'times caught')}${cell(fmtD(p.dist), 'covered')}</div>
     <div class="sec" style="margin:16px 0 4px">Last games</div>` + j.games.map(g => `<div class="prow"><div class="n">${new Date(g.started).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}<small>${g.role === 'hunter' ? 'Hunter' : 'Runner'} · ${g.players} players · ${fmtD(g.dist)}</small></div><span class="pill ${g.result === 'won' ? 'run' : g.result === 'lost' ? 'hunt' : 'dead'}">${{ won: 'Won', lost: 'Lost', unfinished: 'Unfinished' }[g.result]}</span></div>`).join(''),
     [{ label: 'Close', cls: 'pri' }, { label: 'Delete my data', fn: forgetBox }]);
 }
@@ -1330,7 +1424,7 @@ async function beginPractice(role) {
   if (!S.loc) { S.sim = true; S.loc = { lat: 27.9478, lng: -82.4584, acc: 5, t: now() }; }
   const start = now() + 3000, base = { ...S.loc };
   me.role = role;
-  S.cfg = { host: me.id, state: 'live', mode: 'classic', ping: 45000, head: 20000, dur: 480000, fuzzy: false, abil: true, zone: { lat: base.lat, lng: base.lng, r: 500 }, startAt: start, pausedAt: null, pauseTotal: 0, v: 1 };
+  S.cfg = { host: me.id, state: 'live', mode: 'classic', ping: 45000, head: 20000, dur: 480000, fuzzy: false, abil: true, rech: 90000, zone: { lat: base.lat, lng: base.lng, r: 500 }, startAt: start, pausedAt: null, pauseTotal: 0, v: 1 };
   const n = role === 'runner' ? 2 : 3;
   BOTS = Array.from({ length: n }, (_, i) => { const ang = (i / n) * 2 * Math.PI + Math.random(), d = role === 'runner' ? 320 : 140 + Math.random() * 60, [lat, lng] = move(base.lat, base.lng, Math.cos(ang) * d, Math.sin(ang) * d);
     return { id: 'bot' + i, name: BOTN[i], bot: true, role: role === 'runner' ? 'hunter' : 'runner', startRole: role === 'runner' ? 'hunter' : 'runner', status: 'active', color: COLORS[(i + 3) % COLORS.length], used: {}, dist: 0, g: start, lat, lng, hd: ang, lastK: -99, lastLoc: 0, tagAt: 0 }; });
