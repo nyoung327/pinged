@@ -2,7 +2,7 @@
 
 Real-life GPS manhunt game + admin panel, running on Cloudflare Workers.
 
-- `site/` = the game (`index.html`), the admin panel (`admin.html`), the privacy page, app icons, and `sw.js` (makes it open offline)
+- `site/` = the game (`index.html`), the admin panel (`admin.html`), the guide people can find on Google (`manhunt.html`), the privacy page, app icons and link preview pictures, and `sw.js` (makes it open offline)
 - `server/` = the server code (live games, players, stats, admin tools)
 - `wrangler.toml` = tells Cloudflare how to run it
 
@@ -12,7 +12,7 @@ Real-life GPS manhunt game + admin panel, running on Cloudflare Workers.
 2. Click **uploading an existing file**. Drag in everything inside the unzipped Pinged folder (`site`, `server`, `wrangler.toml`, `README.md`), not the folder itself. Commit to **main**.
 3. Cloudflare dashboard, then **Workers & Pages**, then **Create**, then **Import a repository**. Pick `pinged`.
 4. Leave **Root directory** empty. **Deploy command:** `npx wrangler deploy`. Click **Deploy**.
-5. Open `https://pinged.<your-subdomain>.workers.dev/api/ping`. It should say `{"pinged":true,"build":7}`.
+5. Open `https://pinged.<your-subdomain>.workers.dev/api/ping`. It should say `{"pinged":true,"build":8}`.
 
 ## Admin
 
@@ -27,6 +27,13 @@ Real-life GPS manhunt game + admin panel, running on Cloudflare Workers.
 3. Check that `/api/ping` shows the new build number, then turn **Update mode OFF**.
 
 When you change `site/index.html` in a new build, raise the number in all three places: `BUILD` in `server/src/index.js`, `BUILD` in `site/index.html`, and `CACHE` in `site/sw.js`.
+
+## Getting found on Google
+
+1. Best done after you have your own web address, so Google learns the right one.
+2. Add the site in [Google Search Console](https://search.google.com/search-console), then submit `sitemap.xml` there.
+
+Invite links look like `/j/ABC123`. Those pages tell Google to skip them.
 
 ## Install it like an app
 
