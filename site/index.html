@@ -115,6 +115,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
         <circle cx="150" cy="150" r="7" fill="#ff3b55"/><circle cx="150" cy="150" r="14" fill="none" stroke="#ff3b55" stroke-opacity=".5"/><circle id="egg" cx="150" cy="150" r="17" fill="transparent" style="cursor:default"/>
       </svg>
     </div>
+    <div class="banner2" id="inapp" hidden></div>
     <div class="banner2" id="homeB" hidden></div>
     <div class="title"><h1>PING<span>ED</span></h1><p>Real-life manhunt. Runners hide. Hunters chase. The map tells on you.</p><div class="live" id="liveC" hidden><span class="dot"></span><span></span></div></div>
     <button class="btn run" id="rejoinBtn" data-act="rejoin" hidden>Rejoin last game</button>
@@ -178,6 +179,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
 #lmap{position:relative;z-index:0;isolation:isolate;height:200px;border-radius:12px;margin-top:8px;background:#11161f}
 .dock{position:fixed;z-index:50;left:0;right:0;bottom:0;padding:12px 18px calc(var(--sb) + 14px);background:linear-gradient(transparent,var(--bg) 30%);display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .dock>*{max-width:560px;width:100%;margin:0 auto}
+.kick{width:40px;height:40px;margin:-8px -10px -8px -6px;color:var(--mute);font-size:22px;line-height:1}
 .note{font-size:13px;color:var(--mute);text-align:center}
 .status{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
 </style>
@@ -229,6 +231,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
 .sbody{overflow-y:auto;padding:4px 16px calc(var(--sb) + 14px);display:flex;flex-direction:column;gap:12px}
 .mehead{display:flex;align-items:center;gap:10px}
 .mehead .rl{font-family:var(--disp);font-size:22px;font-weight:700;flex:1}
+.jailc{border-radius:14px;padding:12px 14px;background:rgba(255,138,61,.12);border:1px solid #ff8a3d;font-size:14px}.jailc b{display:block;font-size:16px}.jailc span{color:var(--mute)}
 .heart{display:flex;align-items:center;gap:14px;border-radius:14px;padding:12px 14px;background:var(--panel2);border:1px solid var(--line)}
 .heart .hv{font-family:var(--disp);font-weight:700;font-size:22px;line-height:1}
 .heart .hs{font-size:12px;color:var(--mute)}
@@ -282,6 +285,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
 @keyframes ripple{to{transform:scale(5);opacity:0}}
 .mk.tgt .d{box-shadow:0 0 0 4px var(--ping),0 0 0 7px rgba(0,0,0,.5)}
 .mk.hunter .d{border-radius:4px}
+.mk.jail .d{border-radius:3px;background:repeating-linear-gradient(90deg,#ff8a3d 0 3px,#14120a 3px 6px)!important}
 .tchip{position:absolute;left:12px;z-index:505;background:rgba(14,17,24,.94);border:1px solid var(--ping);color:var(--ink);border-radius:12px;padding:6px 8px 6px 10px;font-weight:700;font-size:14px;display:none;align-items:center;gap:8px;max-width:calc(100% - 90px)}
 .tchip.on{display:flex}
 .tchip .arrow{color:var(--ping)}
@@ -431,7 +435,7 @@ details.cust summary::-webkit-details-marker{display:none}
 {
 /* ---------- basics ---------- */
 const Q = new URLSearchParams(location.search), DEV = Q.has('dev') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname); // walking by tapping would be cheating on the real site
-const BUILD = 8;
+const BUILD = 9;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let SKEW = 0; // phone clock vs server clock, so a phone with the wrong time still pings on schedule
@@ -543,7 +547,7 @@ function ph() {
   if (c.state === 'over') return { p: 'over', t, winner: c.winner };
   if (t < 0) return { p: 'count', t, left: -t };
   const act = activeRunners().length, tot = players().filter(p => p.startRole === 'runner').length;
-  if (t >= c.head && tot > 0 && act === 0) return { p: 'over', t, winner: 'hunters' };
+  if (t >= c.head && tot > 0 && act === 0 && (c.mode !== 'jailbreak' || t >= 3000 + Math.max(0, ...jailed().map(p => p.caughtAt || 0)))) return { p: 'over', t, winner: 'hunters' };
   if (t >= c.head + c.dur) return { p: 'over', t, winner: act > 0 ? 'runners' : 'hunters' };
   if (t < c.head) return { p: 'head', t, left: c.head - t };
   const ht = t - c.head, k = Math.floor(ht / c.ping);
@@ -552,7 +556,12 @@ function ph() {
 // powers: `used` holds the game time a power was last used. Returns 0 when it's ready, Infinity when it's gone for good.
 function wait(k) { const u = me.used[k], re = cfg().rech; if (u == null || u === false) return 0; if (!re || typeof u !== 'number') return Infinity; return Math.max(0, u + re - gt()); }
 const cd = (k, txt) => { const w = wait(k); return !w ? txt : w === Infinity ? 'Used' : `Back in <i data-cd="${k}">${fmt(w)}</i>`; };
-const view = () => me.role === 'hunter' ? 'hunter' : me.status === 'caught' ? 'spec' : 'runner';
+const view = () => me.role === 'hunter' ? 'hunter' : me.status !== 'caught' ? 'runner' : cfg().mode === 'jailbreak' ? 'jail' : 'spec';
+const watching = () => ['hunter', 'spec'].includes(view()); // sees every ping and hunter. Someone in jail doesn't, because they can get back in the game
+const JAIL_R = 40, SAFE_MS = 30000; // meters from the jail to free someone; how long a freed runner can't be tagged
+const isSafe = p => p.freedAt != null && gt() - p.freedAt < SAFE_MS;
+const jailed = () => players().filter(p => p.role === 'runner' && p.status === 'caught');
+const jailD = () => cfg().jail && S.loc ? dist(S.loc, cfg().jail) : Infinity;
 
 /* ---------- audio + haptics ---------- */
 let AC = null;
@@ -592,6 +601,9 @@ function netStatus(s) { S.net = s; const t = { online: 'Online', connecting: 'Co
 /* ---------- home ---------- */
 $('#nm').value = me.name;
 const invited = (location.pathname.match(/^\/j\/([A-Za-z0-9]{6})\/?$/) || location.hash.match(/^#([A-Za-z0-9]{6})$/) || [])[1]; // older invites used #CODE
+const inApp = (navigator.userAgent.match(/Instagram|FBAN|FBAV|Snapchat|TikTok|musical_ly|BytedanceWebview/i) || [])[0];
+if (inApp) { const n = /insta/i.test(inApp) ? 'Instagram' : /^fb/i.test(inApp) ? 'Facebook' : /snap/i.test(inApp) ? 'Snapchat' : 'TikTok'; $('#inapp').hidden = false;
+  $('#inapp').innerHTML = `You opened this inside ${n}, where GPS may not work. Open the menu and choose <b>Open in browser</b>, or copy the link.<button class="btn sm" data-act="copyurl" style="margin-top:10px;width:100%;color:var(--ink)">Copy link</button>`; }
 const inviteLook = (on) => { $('#home .title p').textContent = on ? "You're invited to a game. Add your name, then tap Join." : 'Real-life manhunt. Runners hide. Hunters chase. The map tells on you.';
   $('[data-act=create]').classList.toggle('pri', !on); $('[data-act=join]').classList.toggle('pri', on); };
 if (invited) { $('#jc').value = invited.toUpperCase(); inviteLook(true); }
@@ -619,7 +631,7 @@ async function enterRoom(code, create, tries = 0) {
   }
   const saved = bus.mine; // what the server remembers about me (role, caught, abilities used…)
   S.joining = false;
-  if (saved) for (const k of ['role', 'status', 'used', 'dist', 'startRole', 'caughtAt', 'caughtBy', 'g', 'infected']) if (k in saved) me[k] = saved[k];
+  if (saved) for (const k of ['role', 'status', 'used', 'dist', 'startRole', 'caughtAt', 'caughtBy', 'g', 'infected', 'freedAt', 'was']) if (k in saved) me[k] = saved[k];
   store.set('last', code); if (!mFns.length) closeModal();
   startGPS(); pubMe(); routeByState(true);
   if (cfg().state === 'live' && !(saved && saved.g === cfg().startAt) && ph().p !== 'over')
@@ -628,7 +640,7 @@ async function enterRoom(code, create, tries = 0) {
       { label: 'Join as Hunter', cls: 'hunt', fn: () => { me.role = me.startRole = 'hunter'; pubMe(); dirty(); } }]);
   clearInterval(S.hb); S.hb = setInterval(() => { pubMe(); bus.check(40000); }, 15000);
 }
-const FATAL_T = { kicked: 'Removed from game', auth: 'Try again', banned: 'Banned', closed: 'Game closed', maint: 'Down for an update', nogame: 'Game not found', taken: 'Try again', net: 'No connection', bad: 'Something went wrong' };
+const FATAL_T = { old: 'Time to refresh', locked: 'Game is locked', kicked: 'Removed from game', auth: 'Try again', banned: 'Banned', closed: 'Game closed', maint: 'Down for an update', nogame: 'Game not found', taken: 'Try again', net: 'No connection', bad: 'Something went wrong' };
 function fatal(code, msg, early) {
   if (!early) leave(true);
   mQ.length = 0; modal(FATAL_T[code] || 'Disconnected', esc(msg || 'You were disconnected.'), [{ label: 'OK', cls: 'pri' }], true);
@@ -677,7 +689,7 @@ function onPing(id, o) {
   arr.push(o); arr.sort((a, b) => a.t - b.t); if (arr.length > 6) arr.shift();
   if (o.lat != null && !o.ghost) rec(id, o, true);
   const p = S.P[id]; if (id !== me.id && p && now() - o.t < 20000) {
-    if (view() !== 'runner') { const why = o.why === 'radar' ? ' (radar)' : o.why === 'zone' ? ' (left the zone!)' : '';
+    if (watching()) { const why = o.why === 'radar' ? ' (radar)' : o.why === 'zone' ? ' (left the zone!)' : '';
       if (o.ghost) feed(`<b>${esc(p.name)}</b> went ghost — no signal`); else feed(`<b>${esc(p.name)}</b> pinged${why}`);
       if (!S.pingSoundAt || now() - S.pingSoundAt > 1500) { sfx.ping(); buzz(60); S.pingSoundAt = now(); } }
   }
@@ -687,6 +699,7 @@ const SAY = { runner: ['Hunter near me', 'Safe here', "I'm moving", 'Split up', 
 function onEv(e) {
   const P = S.P, nm = id => esc((P[id] || {}).name || (id === me.id ? me.name : 'Someone'));
   if (e.type === 'tag' && e.to === me.id && view() === 'runner' && !S.pend.has(e.from)) {
+    if (isSafe(me)) return S.bus.pub('ev', { type: 'tagNo', from: me.id, to: e.from, g: cfg().startAt });
     S.pend.add(e.from); sfx.bad(); buzz([300, 100, 300]);
     modal('Tagged?', `<b>${nm(e.from)}</b> says they tagged you. Be honest!`, [
       { label: "Yeah, I'm caught", cls: 'hunt', fn: () => { S.pend.delete(e.from); getCaught(e.from); } },
@@ -697,7 +710,10 @@ function onEv(e) {
     S.said = { t: now(), text: n + ': ' + t }; feed(`<b>${esc(n)}</b>: ${esc(t)}`); toast(S.said.text, me.role === 'hunter' ? 'hunt' : 'run', 5000); buzz([60, 40, 60]); beep(988, .09); return; }
   if (e.type === 'tagNo' && e.to === me.id) { toast(`${(P[e.from] || {}).name || 'Runner'} says you missed`, 'hunt'); return; }
   if (e.type === 'caught') { const by = e.by ? ` by <b>${nm(e.by)}</b>` : ''; feed(`<b>${nm(e.id)}</b> was caught${by}`);
-    if (e.id !== me.id) { toast(`${(P[e.id] || {}).name || 'A runner'} was caught!`, 'hunt'); view() === 'runner' ? sfx.bad() : sfx.good(); } return; }
+    if (e.id !== me.id) { toast(`${(P[e.id] || {}).name || 'A runner'} was caught!`, 'hunt'); watching() ? sfx.good() : sfx.bad(); } return; }
+  if (e.type === 'free') { if (view() === 'jail' && jailD() <= JAIL_R + 20) getFreed(e.from); return; } // a little extra room, because GPS drifts
+  if (e.type === 'freed') { feed(`<b>${nm(e.id)}</b> was freed by <b>${nm(e.by)}</b>`); setTimeout(dirty, SAFE_MS + 500); if (e.by === me.id) S.freeGot = (S.freeGot || 0) + 1;
+    if (e.id !== me.id) { toast(`JAILBREAK! ${(P[e.id] || {}).name || 'A runner'} is free`, watching() ? 'hunt' : 'run', 5000); buzz([200, 80, 200, 80, 200]); watching() ? sfx.bad() : sfx.good(); } return; }
   if (e.type === 'radar') { feed(`<b>${nm(e.from)}</b> used Radar`); if (view() === 'runner') { toast('RADAR! Hunters just pinged you', 'hunt'); doPing('radar'); } return; }
   if (e.type === 'scan') { if (view() === 'runner' && S.loc) S.bus.pub('ev', { type: 'scanR', sid: e.sid, from: me.id, inr: dist(S.loc, e) <= 200, g: cfg().startAt });
     if (view() === 'runner') feed(`<b>${nm(e.from)}</b> scanned nearby`); return; }
@@ -719,11 +735,11 @@ function onCfg() {
 function routeByState(first) {
   const c = cfg(); if (!S.code) return;
   if (c.state === 'lobby') {
-    if (me.g) { me.role = me.startRole || me.role; me.status = 'active'; me.g = 0; me.infected = false; pubMe(); }
+    if (me.g) { me.role = me.startRole || me.role; me.status = 'active'; me.g = 0; me.infected = false; me.freedAt = null; me.was = []; pubMe(); }
     if (S.scr !== 'lobby') show('lobby'); return;
   }
   if (c.state === 'live' || c.state === 'over') {
-    if (me.g !== c.startAt) { me.g = c.startAt; me.status = 'active'; me.used = {}; me.dist = 0; me.startRole = me.role; me.caughtAt = null; me.caughtBy = null; me.infected = false;
+    if (me.g !== c.startAt) { me.g = c.startAt; me.status = 'active'; me.used = {}; me.dist = 0; me.startRole = me.role; me.caughtAt = null; me.caughtBy = null; me.infected = false; me.freedAt = null; me.was = [];
       S.lastK = -99; S.target = null; S.hsnap = {}; S.hsK = null; S.pend.clear(); S.fitK = null; S.cdBeep = null; S.ghostK = S.decoyK = null; S.feed = []; S.pings = {}; S.rec = {}; S.warned = -1; pubMe(); if (!first) feed('Game started');  show('game'); }
     if (S.scr !== 'game' && S.scr !== 'over') show('game');
     wake();
@@ -737,8 +753,12 @@ function startGPS() {
   S.watch = navigator.geolocation.watchPosition(p => onPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false, p.coords.heading, p.coords.speed),
     e => { S.gpsErr = e.code; dirty(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 25000 });
 }
+function stopGPS() { if (S.watch != null) { navigator.geolocation.clearWatch(S.watch); S.watch = null; } S.loc = null; S.gpsErr = null; S.gpsBand = null; S.firstFix = true; S.fast = 0; }
 function onPos(lat, lng, acc, sim, hd, spd) {
   if (S.sim && !sim) return;
+  if (!sim && S.loc && now() - S.loc.t < 20000 && acc > 60 && acc > 2 * (S.loc.acc || 10)) return; // one bad reading: keep the good spot we just had
+  S.fast = spd > 9 && acc < 50 ? (S.fast || 0) + 1 : 0; // faster than people run
+  if (S.fast >= 5 && me.g && ['head', 'hunt'].includes(ph().p) && now() - (S.fastAt || 0) > 90000) { S.fastAt = now(); toast('You are moving too fast to be on foot. Never play from a car or bike.', 'hunt', 8000); buzz([400, 100, 400]); sfx.bad(); }
   const prev = S.loc; S.loc = { lat, lng, acc, t: now(), hd: hd == null || isNaN(hd) ? null : hd, spd: spd || 0 }; S.gpsErr = null;
   if (sim && prev && S.walkTo) { S.loc.hd = bearing(prev, S.loc); S.loc.spd = 3.6; }
   if (prev && me.g && ph().p !== 'lobby' && (acc || 0) < 80) { const d = dist(prev, S.loc); if (d > Math.max(2, (acc || 0) / 4) && d < 200) me.dist += d; }
@@ -751,7 +771,9 @@ setInterval(() => { // tap-to-walk (practice/dev)
   if (!S.sim || !S.walkTo || !S.loc) return; const n = stepToward(S.loc, S.walkTo, 0.9); onPos(n.lat, n.lng, 5, true);
   if (dist(n, S.walkTo) < .5) S.walkTo = null; }, 250);
 let WL = null;
-async function wake() { try { if (!WL && navigator.wakeLock) { WL = await navigator.wakeLock.request('screen'); WL.addEventListener('release', () => WL = null); } } catch (e) {} }
+async function wake() {
+  try { if (WL) return; if (!navigator.wakeLock) throw 0; WL = await navigator.wakeLock.request('screen'); WL.addEventListener('release', () => WL = null); }
+  catch (e) { if (S.code && !S.wlWarn && document.visibilityState === 'visible') { S.wlWarn = true; toast('Your phone may turn its screen off, which stops GPS. Turn off low power mode and set the screen to stay on.', 'ping', 9000); } } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (S.scr === 'game') wake();
     if (S.code && !S.practice && S.bus) { const b = S.bus, t = Date.now(); pubMe(); setTimeout(() => { if (S.bus === b && b.heard < t) b.check(0); }, 4000); }
     const away = S.hidAt ? now() - S.hidAt : 0; S.hidAt = 0; const p = ph().p;
@@ -803,7 +825,8 @@ function inPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i <
 function zoneNow(t = gt()) {
   const c = cfg(), z = c.zone; if (!z || z.pts || !c.shrink || !c.startAt || c.state === 'lobby') return z;
   const f = Math.min(1, Math.max(0, (t - c.head) / c.dur)), end = Math.max(Math.min(50, z.r), z.r * .2);
-  return { lat: z.lat, lng: z.lng, r: Math.round(z.r - (z.r - end) * f) };
+  const e = c.end || z; // with a random final spot, the middle slides there while the circle closes. It never leaves the first circle
+  return { lat: z.lat + (e.lat - z.lat) * f, lng: z.lng + (e.lng - z.lng) * f, r: Math.round(z.r - (z.r - end) * f) };
 }
 const inZone = (z, p) => z.pts ? inPoly(p, z.pts) : dist(p, z) <= z.r;
 const zoneRing = z => z.pts ? z.pts : circlePts(z, z.r);
@@ -813,7 +836,7 @@ function bearing(a, b) { const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) *
 const compass = d => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8];
 const ARROW = d => `<span class="arrow" style="transform:rotate(${Math.round(d)}deg)"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 19 20 12 16 5 20Z" fill="currentColor"/></svg></span>`;
 function syncMe() {
-  if (!S.map || !S.loc) return; const col = view() === 'hunter' ? 'var(--hunt)' : view() === 'spec' ? '#888' : 'var(--run)';
+  if (!S.map || !S.loc) return; const col = view() === 'hunter' ? 'var(--hunt)' : view() === 'runner' ? 'var(--run)' : '#888';
   const ll = [S.loc.lat, S.loc.lng];
   let m = S.mk.me;
   if (!m || m._sig !== col) { if (m) m.remove(); m = S.mk.me = L.marker(ll, { icon: divMk('me', col, 'You', null, '<i class="hd"></i>'), zIndexOffset: 1000, interactive: false }).addTo(S.map); m._sig = col; }
@@ -836,11 +859,15 @@ function syncMap() {
     if (S.mk.zone && S.mk.zone._sig !== sig) { S.mk.zone.remove(); delete S.mk.zone; }
     upsert('zone', () => { const m = zoneLayer(Z); m._sig = sig; return m; });
   }
+  if (c.mode === 'jailbreak' && c.jail && P.p !== 'lobby') { const ll = [c.jail.lat, c.jail.lng], sig = ll.join();
+    for (const k of ['jail', 'jailR']) if (S.mk[k] && S.mk[k]._sig !== sig) { S.mk[k].remove(); delete S.mk[k]; }
+    upsert('jailR', () => { const m = L.circle(ll, { radius: JAIL_R, color: '#ff8a3d', weight: 2, fillOpacity: .12, interactive: false }); m._sig = sig; return m; });
+    upsert('jail', () => { const m = L.marker(ll, { icon: divMk('jail', '#ff8a3d', 'Jail'), interactive: false }); m._sig = sig; return m; }); }
   if (P.p !== 'lobby') {
     for (const p of players()) {
       if (p.id === me.id) continue;
       // hunters' live positions: visible to hunters & spectators only
-      if (p.role === 'hunter' && v !== 'runner') { const l = S.locs[p.id];
+      if (p.role === 'hunter' && watching()) { const l = S.locs[p.id];
         if (l && l.g === c.startAt && now() - l.t < 60000) { const key = 'h:' + p.id, ll = [l.lat, l.lng];
           upsert(key, () => L.marker(ll, { icon: divMk('hunter', 'var(--hunt)', p.name), interactive: false }), m => m.setLatLng(ll)); } }
       // runner pings: hunters & spectators see all; runners see teammates
@@ -853,7 +880,7 @@ function syncMap() {
           m => { if (m._t !== last.t || m._c !== caught || m._g !== S.target) { m.setLatLng(ll); m.setIcon(divMk(cls(), col, p.name, agoS(last.t))); m._t = last.t; m._c = caught; m._g = S.target; }
             else { const el = m.getElement(); const i = el && el.querySelector('.lb i'); if (i) i.textContent = agoS(last.t); } });
         const el = m.getElement(); if (el) el.style.opacity = caught ? .7 : age > 1.5 * (c.ping || 120000) ? .55 : 1;
-        if (!m._b) { m._b = 1; m.on('click', () => { if (view() !== 'runner') setTarget(S.target === p.id ? null : p.id); else focusPlayer(p.id); }); }
+        if (!m._b) { m._b = 1; m.on('click', () => { if (watching()) setTarget(S.target === p.id ? null : p.id); else focusPlayer(p.id); }); }
         if (!last.r && last.acc > 40) upsert('a:' + p.id, () => L.circle(ll, { radius: Math.min(last.acc, 200), color: '#3ad1ff', weight: 1, dashArray: '3 5', fillOpacity: .05, interactive: false }), m => { m.setLatLng(ll); m.setRadius(Math.min(last.acc, 200)); });
         if (last.r) upsert('f:' + p.id, () => L.circle(ll, { radius: last.r, color: '#3ad1ff', weight: 1, fillOpacity: .12, interactive: false }), m => { m.setLatLng(ll); m.setRadius(last.r); });
         if (arr.length > 1) { const pts = arr.map(x => [x.lat, x.lng]);
@@ -878,7 +905,7 @@ function syncMap() {
       if (mine.r) upsert('mf', () => L.circle(ll, { radius: mine.r, color: '#3ad1ff', weight: 1, dashArray: '3 5', fillOpacity: .06, interactive: false }), m => { m.setLatLng(ll); m.setRadius(mine.r); }); }
     // hunter's chosen target: dashed line from you to their last ping
     const tl = S.target && lastPing(S.target);
-    if (tl && S.loc && v !== 'runner') { const pts = [[S.loc.lat, S.loc.lng], [tl.lat, tl.lng]];
+    if (tl && S.loc && watching()) { const pts = [[S.loc.lat, S.loc.lng], [tl.lat, tl.lng]];
       upsert('line', () => L.polyline(pts, { color: '#ffd23f', weight: 3, opacity: .85, dashArray: '2 8', lineCap: 'round', interactive: false }), m => m.setLatLngs(pts)); }
   }
   for (const k in S.mk) if (!S.mk[k]._seen) { S.mk[k].remove(); delete S.mk[k]; }
@@ -888,7 +915,7 @@ function lastPing(id) { const a = (S.pings[id] || []).filter(x => x.lat != null 
 function setTarget(id) { S.target = id; if (id) { const p = S.P[id]; toast(p ? 'Tracking ' + p.name : 'Tracking'); } S.touched = 0; S.lastFollow = 0; syncMap(); followMe(); dirty(); }
 function targetChip() {
   const ch = $('#tchip'); if (!ch) return; const p = S.target && S.P[S.target], l = S.target && lastPing(S.target);
-  if (!p || !l || !S.loc || view() === 'runner' || p.status === 'caught' || p.role === 'hunter') { ch.classList.remove('on'); if (S.target && p && (p.status === 'caught' || p.role === 'hunter')) S.target = null; return; }
+  if (!p || !l || !S.loc || !watching() || p.status === 'caught' || p.role === 'hunter') { ch.classList.remove('on'); if (S.target && p && (p.status === 'caught' || p.role === 'hunter')) S.target = null; return; }
   const d = dist(S.loc, l), b = bearing(S.loc, l);
   ch.innerHTML = `${ARROW(b)}<span>${esc(p.name)} · ${fmtD(d)} ${compass(b)}</span><button data-act="untarget" aria-label="Stop tracking" style="padding:0 2px;font-size:18px;line-height:1">×</button>`; ch.classList.add('on');
 }
@@ -896,7 +923,7 @@ function targetChip() {
 function followMe() {
   if (!S.map || S.scr !== 'game' || !S.loc || now() - (S.touched || 0) < 20000 || now() - (S.lastFollow || 0) < 1500) return;
   S.lastFollow = now(); const sz = S.map.getSize(), sh = sheetH(), top = 100;
-  const t = S.target && view() !== 'runner' && lastPing(S.target);
+  const t = S.target && watching() && lastPing(S.target);
   if (t) { S.map.fitBounds(L.latLngBounds([[S.loc.lat, S.loc.lng], [t.lat, t.lng]]), { paddingTopLeft: [50 + sheetW(), top + 40], paddingBottomRight: [80, sh + 40], maxZoom: 18, animate: true }); return; }
   const sw = sheetW(), want = L.point(sw + (sz.x - sw) / 2, top + (sz.y - sh - top) / 2), cur = S.map.latLngToContainerPoint([S.loc.lat, S.loc.lng]);
   if (cur.distanceTo(want) < 50) return;
@@ -915,8 +942,9 @@ const OPT = {
   ping: [[60000, '1 min'], [120000, '2 min'], [180000, '3 min'], [300000, '5 min'], [600000, '10 min']],
   head: [[30000, '30s'], [60000, '1 min'], [120000, '2 min'], [180000, '3 min'], [300000, '5 min']],
   dur: [[600000, '10m'], [1200000, '20m'], [1800000, '30m'], [2700000, '45m'], [3600000, '1h'], [5400000, '1.5h']],
-  mode: [['classic', 'Classic'], ['infection', 'Infection']],
-  rech: [[0, 'Never'], [300000, '5 min'], [600000, '10 min'], [900000, '15 min']], shrink: [[false, 'Stays put'], [true, 'Shrinks']],
+  mode: [['classic', 'Classic'], ['infection', 'Infection'], ['jailbreak', 'Jailbreak']],
+  rech: [[0, 'Never'], [300000, '5 min'], [600000, '10 min'], [900000, '15 min']], shrink: [[false, 'Stays put'], [true, 'Shrinks']], drift: [[false, 'Same middle'], [true, 'Random final spot']],
+  lock: [[false, 'Anyone with the code'], [true, 'Nobody new']],
   fuzzy: [[false, 'Exact'], [true, 'Fuzzy']], abil: [[true, 'On'], [false, 'Off']],
   zone: [[0, 'None'], [250], [500], [1000], [2000]],
   hv: [['off', 'Hidden'], ['ping', 'On each ping'], ['live', 'Live']]
@@ -924,9 +952,17 @@ const OPT = {
 // "Custom…" lets the host type any number (with sensible limits)
 const CUST = { ping: { t: 'Ping every', unit: 'minutes', mul: 60000, min: .25, max: 60 }, head: { t: 'Runner head start', unit: 'minutes', mul: 60000, min: 0, max: 30 },
   dur: { t: 'Game length', unit: 'minutes', mul: 60000, min: DEV ? 1 : 5, max: 600 }, zone: { t: 'Boundary circle size', unit: 'meters from the middle to the edge', mul: 1, min: 50, max: 20000 } };
+const jailTxt = c => c.mode !== 'jailbreak' ? '' : !c.zone || (c.zone.pts && !inPoly(c.zone, c.zone.pts)) ? ' The jail is where the host stands at the start.' : c.zone.pts ? ' The jail is in the middle of the play area.' : ' The jail is the middle of the circle.';
+// How high the sun is, in degrees. Good to about a degree, which is plenty for "will it be dark?"
+function sunAlt(lat, lng, t) {
+  const r = Math.PI / 180, d = (t - 946728000000) / 864e5, g = (357.529 + .98560028 * d) * r, l = (280.459 + .98564736 * d + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * r, e = 23.439 * r;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)), de = Math.asin(Math.sin(e) * Math.sin(l)), ha = ((18.697374558 + 24.06570982441908 * d) * 15 + lng) * r - ra;
+  return Math.asin(Math.sin(lat * r) * Math.sin(de) + Math.cos(lat * r) * Math.cos(de) * Math.cos(ha)) / r;
+}
+const isDark = c => { const p = S.loc || c.zone; return !!p && [now(), now() + c.head + c.dur].some(t => sunAlt(p.lat, p.lng, t) < -4); };
 const zoneTxt = z => !z ? 'No zone' : z.pts ? 'Drawn zone' : dL(z.r) + ' zone';
 if (DEV) { OPT.ping.unshift([15000, '15s'], [30000, '30s']); OPT.head.unshift([8000, '8s']); OPT.dur.unshift([90000, '1.5m'], [180000, '3m']); }
-const HELP = { mode: { classic: 'Caught runners are out and watch the map.', infection: 'Caught runners turn into hunters.' },
+const HELP = { mode: { classic: 'Caught runners are out and watch the map.', infection: 'Caught runners turn into hunters.', jailbreak: 'Caught runners go to jail. A free runner who reaches the jail can break them out. Hunters win when everyone is locked up at once.' },
   fuzzy: { false: 'Pings show the exact spot.', true: 'Pings show a circle that shrinks as the game goes on.' },
   abil: { true: 'Runners get Ghost + Decoy. Hunters get Radar + Scan.', false: 'Pure manhunt, no powers.' },
   hv: { off: 'Runners only feel hunters through the heartbeat.', ping: 'Runners see where every hunter was at each ping.', live: 'Runners see hunters move on the map in real time.' } };
@@ -943,7 +979,7 @@ function renderLobby() {
   $('#pcount').textContent = `Players · ${nr} runner${nr === 1 ? '' : 's'}, ${nh} hunter${nh === 1 ? '' : 's'}`;
   $('#plist').innerHTML = list.map(p => `<div class="prow"><div class="av" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</div>
     <div class="n">${esc(p.name)}${p.id === me.id ? '<small>you</small>' : ''}${p.id === c.host ? '<small>host</small>' : ''}</div>
-    ${gpsPill(p)}<span class="pill ${p.role === 'hunter' ? 'hunt' : 'run'}">${p.role === 'hunter' ? 'Hunter' : 'Runner'}</span><span class="dot ${online(p) ? '' : 'off'}"></span></div>`).join('');
+    ${gpsPill(p)}<span class="pill ${p.role === 'hunter' ? 'hunt' : 'run'}">${p.role === 'hunter' ? 'Hunter' : 'Runner'}</span><span class="dot ${online(p) ? '' : 'off'}"></span>${host && p.id !== me.id ? `<button class="kick" data-act="kick" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">×</button>` : ''}</div>`).join('');
   $('#shufBtn').hidden = !host || list.length < 2; $('#nhV').textContent = huntN(list.length);
   const hostP = S.P[c.host]; const hostGone = !host && (!hostP || !online(hostP));
   $('#hostNote').innerHTML = host ? 'You are the host' : hostGone ? '<button class="btn sm" data-act="takehost">Host left — take over</button>' : 'Host sets the rules';
@@ -952,13 +988,13 @@ function renderLobby() {
   const poly = !!(c.zone && c.zone.pts), zr = c.zone ? (poly ? -1 : c.zone.r) : 0;
   const pre = PRESETS.find(x => x[3].ping === c.ping && x[3].head === c.head && x[3].dur === c.dur);
   const lab = (k, v) => (OPT[k].find(o => String(o[0]) === String(v)) || [0, durL(v)])[1];
-  const chips = `<div class="rules"><span>${c.mode === 'infection' ? 'Infection' : 'Classic'}</span><span>${lab('dur', c.dur)} game</span><span>Ping every ${lab('ping', c.ping)}</span><span>${durL(c.head)} head start</span><span>${c.fuzzy ? 'Fuzzy' : 'Exact'} pings</span><span>Powers ${c.abil === false ? 'off' : c.rech ? 'every ' + durL(c.rech) : 'once each'}</span>${c.shrink && zr > 0 ? '<span>Shrinking zone</span>' : ''}<span>${HVTXT[c.hv || 'off']}</span></div>`;
+  const chips = `<div class="rules"><span>${lab('mode', c.mode)}</span><span>${lab('dur', c.dur)} game</span><span>Ping every ${lab('ping', c.ping)}</span><span>${durL(c.head)} head start</span><span>${c.fuzzy ? 'Fuzzy' : 'Exact'} pings</span><span>Powers ${c.abil === false ? 'off' : c.rech ? 'every ' + durL(c.rech) : 'once each'}</span>${c.shrink && zr > 0 ? '<span>Shrinking zone</span>' : ''}${c.lock ? '<span>Locked</span>' : ''}<span>${HVTXT[c.hv || 'off']}</span></div>`;
   const help = t => `<div class="mute" style="font-size:13px">${t}</div>`;
   put('#sets', host ? `
     <div class="set"><div class="seg">${PRESETS.map(x => `<button data-act="preset" data-v="${x[0]}" class="${pre && pre[0] === x[0] ? 'sel' : ''}">${x[1]}</button>`).join('')}${pre ? '' : '<button class="sel">Custom</button>'}</div></div>
     ${chips}
     <details class="cust" id="rulesD" ${S.rulesOpen ? 'open' : ''}><summary>Change rules</summary>
-      <div class="set"><div class="lbl">Game mode</div>${seg('mode', c.mode)}${help(HELP.mode[c.mode])}</div>
+      <div class="set"><div class="lbl">Game mode</div>${seg('mode', c.mode)}${help(HELP.mode[c.mode] + jailTxt(c))}</div>
       <div class="set"><div class="lbl">Game length</div>${seg('dur', c.dur)}</div>
       <div class="set"><div class="lbl">Ping every</div>${seg('ping', c.ping)}</div>
       <div class="set"><div class="lbl">Runner head start</div>${seg('head', c.head)}</div>
@@ -966,11 +1002,12 @@ function renderLobby() {
       <div class="set"><div class="lbl">Powers</div>${seg('abil', c.abil !== false)}${help(HELP.abil[c.abil !== false])}</div>
       ${c.abil !== false ? `<div class="set"><div class="lbl">Powers recharge after</div>${seg('rech', c.rech || 0)}</div>` : ''}
       <div class="set"><div class="lbl">Can runners see hunters?</div>${seg('hv', c.hv || 'off')}${help(HELP.hv[c.hv || 'off'])}</div>
-    </details>` : chips + `<div style="margin-top:10px">${help(HELP.mode[c.mode] + ' ' + HELP.fuzzy[!!c.fuzzy] + ' ' + HELP.hv[c.hv || 'off'])}</div>`);
+      <div class="set"><div class="lbl">Who can join?</div>${seg('lock', !!c.lock)}</div>
+    </details>` : chips + `<div style="margin-top:10px">${help(HELP.mode[c.mode] + jailTxt(c) + ' ' + HELP.fuzzy[!!c.fuzzy] + ' ' + HELP.hv[c.hv || 'off'])}</div>`);
   put('#area', (host ? `${poly ? seg('zone', 0, '').replace('class="sel">None', '>None') : seg('zone', zr)}
       <div class="seg" style="margin-top:6px"><button data-act="draw" class="${poly ? 'sel' : ''}">${poly ? 'Edit drawn shape' : 'Draw your own'}</button>${zr > 0 ? '<button data-act="zonehere">Re-center on me</button>' : ''}</div>` : `<div class="rules"><span>${zoneTxt(c.zone)}</span></div>`)
-    + (host && zr > 0 ? `<div style="margin-top:6px">${seg('shrink', !!c.shrink)}</div>` : '')
-    + `<div style="margin-top:8px">${help(zr > 0 && c.shrink ? 'The circle slowly closes to a fifth of its size. Runners outside it get pinged instantly.' : zr ? `Runners who leave the ${poly ? 'shape' : 'circle'} get pinged instantly.` : 'No boundary. Agree on one out loud.')}</div>`);
+    + (host && zr > 0 ? `<div style="margin-top:6px">${seg('shrink', !!c.shrink)}${c.shrink && c.mode !== 'jailbreak' ? `<div style="margin-top:6px">${seg('drift', !!c.drift)}</div>` : ''}</div>` : '')
+    + `<div style="margin-top:8px">${help(zr > 0 && c.shrink ? (c.drift && c.mode !== 'jailbreak' ? 'The circle slowly closes in on a random spot inside it. Make sure all of it is safe to walk in.' : 'The circle slowly closes to a fifth of its size.') + ' Runners outside it get pinged instantly.' : zr ? `Runners who leave the ${poly ? 'shape' : 'circle'} get pinged instantly.` : 'No boundary. Agree on one out loud.')}${isDark(c) ? '<div style="margin-top:8px;color:var(--ping);font-size:13px">It will be dark during this game. Bring a light, wear something bright and stay off roads.</div>' : ''}</div>`);
   $('#lmap').hidden = !S.loc && !c.zone; initLmap();
   if (S.lmap && !$('#lmap').hidden) {
     (S.lx || []).forEach(x => x.remove()); S.lx = [];
@@ -983,6 +1020,7 @@ function renderLobby() {
   $('#startBtn').hidden = !host; $('#startBtn').disabled = !okStart;
   $('#dockNote').textContent = host ? (okStart ? `Everyone ready? Runners get ${durL(c.head)} to scatter.` : 'Need at least 1 runner and 1 hunter.') : 'Waiting for the host to start…';
   if (!S.loc && S.gpsErr) $('#dockNote').textContent = 'Location is off — turn it on or you can\'t be tracked.';
+  else if (S.loc && S.loc.acc > 500) $('#dockNote').textContent = 'Your phone is only sharing a rough area. Turn on Precise Location for this browser.';
 }
 
 /* ---------- game render ---------- */
@@ -996,8 +1034,13 @@ function renderSheet() {
   const v = view(), c = cfg(), P = ph(), A = c.abil !== false;
   const lastMine = (S.pings[me.id] || []).slice(-1)[0];
   let h = '';
-  const rl = v === 'hunter' ? `<span style="color:var(--hunt)">Hunter</span>${me.infected ? ' <span class="pill dead">infected</span>' : ''}` : v === 'spec' ? '<span class="mute">Caught — spectating</span>' : '<span style="color:var(--run)">Runner</span>';
+  const rl = v === 'hunter' ? `<span style="color:var(--hunt)">Hunter</span>${me.infected ? ' <span class="pill dead">infected</span>' : ''}` : v === 'jail' ? '<span style="color:#ff8a3d">In jail</span>' : v === 'spec' ? '<span class="mute">Caught — spectating</span>' : '<span style="color:var(--run)">Runner</span>';
   h += `<div class="mehead"><div class="rl">${rl}</div><button class="btn sm" data-act="pocket">Pocket mode</button>${v === 'runner' ? `<button class="btn sm hunt" data-act="caught">I'm caught</button>` : ''}</div>`;
+  const nj = c.mode === 'jailbreak' ? jailed().length : 0;
+  if (v === 'jail') h += '<div class="jailc"><b id="jailS"></b><span>When a free runner reaches the jail and taps Break them out, you are back in the game.</span></div>';
+  if (v === 'runner' && nj) h += `<button class="btn pri" data-act="free" id="freeB">Break out ${nj} teammate${nj === 1 ? '' : 's'}</button><div class="mute" style="font-size:13px;margin-top:-6px" id="freeS"></div>`;
+  if (v === 'runner' && isSafe(me)) h += '<div class="jailc"><b>You are free. Run!</b><span>Nobody can tag you for 30 seconds.</span></div>';
+  if (v === 'hunter' && c.mode === 'jailbreak') h += `<div class="mute" style="font-size:13px">${nj} in jail. Don't stand guard: stay ${dL(50)} away unless you're chasing someone.</div>`;
   if (v === 'runner') {
     h += `<div class="heart" id="heart"><svg class="hicon" viewBox="0 0 24 24" fill="#ff3b55"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21Z"/></svg><div><div class="hv" id="hv">—</div><div class="hs" id="hs">Hunter proximity</div></div></div>`;
     if (c.hv && c.hv !== 'off') h += `<div class="mute" style="font-size:13px">${c.hv === 'live' ? 'Hunters are shown live on your map (red).' : 'Red squares show where hunters were at the last ping.'}</div>`;
@@ -1009,29 +1052,32 @@ function renderSheet() {
   if (v === 'hunter' && A) h += `<div class="abil"><button data-act="radar" ${wait('radar') || P.p !== 'hunt' ? 'disabled' : ''}><svg class="ico" viewBox="0 0 24 24"><path d="M12 12 19 5"/><path d="M20.5 9A9 9 0 1 1 15 3.5"/><path d="M15.5 12A3.5 3.5 0 1 1 12 8.5"/></svg><div><b>Radar</b><span>${cd('radar', 'Ping every runner now')}</span></div></button>
       <button data-act="scan" ${wait('scan') || P.p !== 'hunt' ? 'disabled' : ''}><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 5 5"/></svg><div><b>Scan</b><span>${cd('scan', 'Count runners within ' + dL(200))}</span></div></button></div>`;
   const outP = p => p.status === 'caught' || p.role === 'hunter', far = p => { const l = lastPing(p.id); return l && S.loc ? dist(S.loc, l) : 1e9; };
-  if (v !== 'spec' && P.p !== 'count' && players().some(p => p.id !== me.id && p.role === me.role && !p.bot)) h += `<div class="sec">Tell your team</div><div class="say">${SAY[v].map((t, i) => `<button data-act="say" data-i="${i}">${t}</button>`).join('')}</div>`;
-  const runners = players().filter(p => p.startRole === 'runner' && p.id !== me.id).sort((x, y) => outP(x) - outP(y) || (v === 'runner' ? 0 : far(x) - far(y))); // closest first, caught last
+  if (SAY[v] && P.p !== 'count' && players().some(p => p.id !== me.id && p.role === me.role && !p.bot)) h += `<div class="sec">Tell your team</div><div class="say">${SAY[v].map((t, i) => `<button data-act="say" data-i="${i}">${t}</button>`).join('')}</div>`;
+  const runners = players().filter(p => p.startRole === 'runner' && p.id !== me.id).sort((x, y) => outP(x) - outP(y) || (watching() ? far(x) - far(y) : 0)); // closest first, caught last
   const hunters = players().filter(p => p.role === 'hunter' && p.id !== me.id);
   if (runners.length) {
-    h += `<div class="sec">${v === 'runner' ? 'Your team' : 'Runners'}</div><div class="tlist">` + runners.map(p => {
+    h += `<div class="sec">${watching() ? 'Runners' : 'Your team'}</div><div class="tlist">` + runners.map(p => {
       const a = S.pings[p.id] || [], l = a[a.length - 1], caught = p.status === 'caught' || p.role === 'hunter';
       const sched = a.filter(x => x.n >= 0), lastN = sched.length ? sched[sched.length - 1].n : -1;
-      const missed = !caught && P.p === 'hunt' && lastN < P.k && (c.ping - P.next) > 12000;
-      if (missed && view() !== 'runner') { const mk = p.id + ':' + P.k; S.missed = S.missed || {}; if (!S.missed[mk]) { S.missed[mk] = 1; feed(`<b>${esc(p.name)}</b> missed a ping (app closed or no signal)`); } }
+      const missed = !caught && !(p.freedAt != null && p.freedAt >= c.head + P.k * c.ping) && P.p === 'hunt' && lastN < P.k && (c.ping - P.next) > 12000;
+      if (missed && watching()) { const mk = p.id + ':' + P.k; S.missed = S.missed || {}; if (!S.missed[mk]) { S.missed[mk] = 1; feed(`<b>${esc(p.name)}</b> missed a ping (app closed or no signal)`); } }
       const flags = l && !l.ghost && l.lat != null ? ((l.acc > 40 && !l.r) ? ` · <span class="warn">±${dA(l.acc)} GPS</span>` : '') + ((l.fa || 0) > 45 ? ' · <span class="warn">old GPS fix</span>' : '') : '';
       const st = (missed ? '<span class="miss">Missed ping</span> · ' : '') + (caught ? (p.infected ? 'Infected' : 'Caught') + (p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : '') : !l ? 'No ping yet' : l.ghost ? `Ghosted · <span data-ago="${l.t}">${ago(l.t)}</span>` : l.nofix ? 'No GPS signal' : `Pinged <span data-ago="${l.t}">${ago(l.t)}</span>` + (S.loc && l.lat != null ? ` · <span data-dist="${l.lat},${l.lng}">${fmtD(dist(S.loc, l))}</span>` : '') + (l.r ? ` · ±${dA(l.r)}` : '') + flags);
-      const showDir = v !== 'runner' && !caught && l && l.lat != null && !l.ghost && S.loc, br = showDir ? bearing(S.loc, l) : 0;
+      const showDir = watching() && !caught && l && l.lat != null && !l.ghost && S.loc, br = showDir ? bearing(S.loc, l) : 0;
       return `<div class="trow ${S.target === p.id ? 'tg' : ''}"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n" data-act="focus" data-id="${esc(p.id)}"><b>${esc(p.name)}${online(p) ? '' : ' <span class="pill dead">offline</span>'}</b><span>${st}</span></div>
-        ${showDir ? `<span class="dir" data-dir="${l.lat},${l.lng}">${ARROW(br)}<b>${compass(br)}</b></span>` : ''}${v === 'hunter' && !caught && P.p === 'hunt' ? `<button class="btn sm hunt" data-act="tag" data-id="${esc(p.id)}">Tag</button>` : caught ? '<span class="pill dead">out</span>' : ''}</div>`; }).join('') + '</div>';
+        ${showDir ? `<span class="dir" data-dir="${l.lat},${l.lng}">${ARROW(br)}<b>${compass(br)}</b></span>` : ''}${v === 'hunter' && !caught && P.p === 'hunt' && isSafe(p) ? '<span class="pill">safe</span>' : v === 'hunter' && !caught && P.p === 'hunt' ? `<button class="btn sm hunt" data-act="tag" data-id="${esc(p.id)}">Tag</button>` : caught ? `<span class="pill dead">${c.mode === 'jailbreak' ? 'jail' : 'out'}</span>` : ''}</div>`; }).join('') + '</div>';
   }
-  if (hunters.length && v !== 'runner') h += `<div class="sec">Hunters</div><div class="tlist">` + hunters.map(p => `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}</b><span>${p.infected ? 'Infected runner' : 'Hunter'}${online(p) ? '' : ' · offline'}</span></div></div>`).join('') + '</div>';
+  if (hunters.length && watching()) h += `<div class="sec">Hunters</div><div class="tlist">` + hunters.map(p => `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}</b><span>${p.infected ? 'Infected runner' : 'Hunter'}${online(p) ? '' : ' · offline'}</span></div></div>`).join('') + '</div>';
   if (S.feed.length) h += `<div class="sec">Feed</div><div class="feed">` + S.feed.slice(0, S.feedAll ? 40 : 4).map(f => `<div><time>${fmt(Math.max(0, f.t))}</time>${f.html}</div>`).join('') + (S.feed.length > 4 ? `<button class="more" data-act="feedall">${S.feedAll ? 'Show less' : 'Show all ' + S.feed.length}</button>` : '') + '</div>';
+  if (!S.practice && P.p !== 'count') h += `<div class="mute" style="font-size:13px">${v === 'hunter' ? 'Hunters and players who are out can see you live.' : v === 'runner' ? 'Other players see where you were at each ping.' : 'Your location is not being shared right now.'}</div>`;
+  if (isHost() && !S.practice) h += `<div class="sec">Host</div><div class="say" style="flex-wrap:wrap"><button data-act="lock">${c.lock ? 'Let new people join' : 'Lock the game'}</button>${players().length > 1 ? '<button data-act="kicklist">Remove a player</button>' : ''}<button data-act="endall">End game for everyone</button></div>`;
   h += `<button class="btn sm ghost" data-act="leave">Leave game</button>`;
   $('#sheet').dataset.v = v; put('#sbody', h);
   tickUI();
 }
 
 /* ---------- main tick ---------- */
+const SAFE_LINE = '<p style="font-size:14px;margin-top:22px">On foot only. Stay off roads and private property. No masks and nothing that looks like a weapon.</p>';
 function tickUI() {
   if (S.scr !== 'game') return;
   const c = cfg(), P = ph(), v = view();
@@ -1046,18 +1092,21 @@ function tickUI() {
   document.querySelectorAll('[data-cd]').forEach(e => { const w = wait(e.dataset.cd); if (w) e.textContent = fmt(w); else { e.removeAttribute('data-cd'); dirty(); toast('Power ready again', 'ping'); } });
   const ed = $('#edge'), z = zoneNow(); if (ed && z && S.loc) { const d = z.pts ? null : z.r - dist(S.loc, z), inn = inZone(z, S.loc); ed.classList.toggle('miss', !inn);
     ed.textContent = !inn ? 'You are outside the boundary. Get back in!' : d == null ? 'You are inside the boundary' : `${c.shrink ? 'Shrinking boundary' : 'Boundary'}: ${fmtD(d)} away`; }
+  const js = $('#jailS'), fb = $('#freeB'), jd = jailD();
+  if (js) js.textContent = jd <= JAIL_R ? "You're in the jail. Wait for a teammate." : jd === Infinity ? 'Walk to the jail on the map.' : `Walk to the jail: ${fmtD(jd)} away`;
+  if (fb) { fb.disabled = jd > JAIL_R || P.p !== 'hunt'; $('#freeS').textContent = jd <= JAIL_R ? "You're at the jail. Tap to free everyone in it." : jd === Infinity ? 'Finding your location…' : `Get to the jail first: ${fmtD(jd)} away`; }
   document.querySelectorAll('[data-ago]').forEach(e => e.textContent = ago(+e.dataset.ago));
   if (S.loc) document.querySelectorAll('[data-dir]').forEach(e => { const [la, ln] = e.dataset.dir.split(','), br = bearing(S.loc, { lat: +la, lng: +ln }); const a = e.querySelector('.arrow'); if (a) a.style.transform = `rotate(${Math.round(br)}deg)`; const t = e.querySelector('b'); if (t) t.textContent = compass(br); });
   if (S.loc) document.querySelectorAll('[data-dist]').forEach(e => { const [la, ln] = e.dataset.dist.split(','); e.textContent = fmtD(dist(S.loc, { lat: +la, lng: +ln })); });
   const mp = $('#myPing'), lm = (S.pings[me.id] || []).slice(-1)[0]; if (mp && lm) mp.textContent = lm.ghost ? 'Last ping was ghosted' : 'You were last pinged ' + ago(lm.t);
   // gps banner
   const g = $('#gpsB'); const gm = S.gpsErr === 1 ? '<b>Location is blocked.</b> iPhone: Settings → Privacy & Security → Location Services → Safari Websites → While Using. Android: tap the lock icon by the address → Location → Allow. Then reload.'
-    : S.gpsErr === 9 ? 'This browser has no GPS.' : (!S.loc ? 'Finding your location…' : (S.loc.acc > 60 && !S.sim ? `Weak GPS (±${dA(S.loc.acc)}). Step outside for a better signal.` : ''));
+    : S.gpsErr === 9 ? 'This browser has no GPS.' : (!S.loc ? 'Finding your location…' : S.loc.acc > 500 && !S.sim ? '<b>Your phone is only sharing a rough area.</b> iPhone: Settings → Privacy & Security → Location Services → Safari Websites → Precise Location. Android: tap the lock icon by the address → Permissions → Location → Precise.' : (S.loc.acc > 60 && !S.sim ? `Weak GPS (±${dA(S.loc.acc)}). Step outside for a better signal.` : ''));
   g.innerHTML = gm; g.classList.toggle('on', !!gm);
   // overlays
   const oh = $('#ovHead');
-  if (P.p === 'count') { oh.innerHTML = `<p>Get ready</p><div class="big">${Math.ceil(P.left / 1000)}</div><p>${v === 'hunter' ? 'Hunters wait at base.' : 'Runners: get ready to scatter.'}</p>`; oh.classList.add('on'); }
-  else if (P.p === 'head' && v === 'hunter') { oh.innerHTML = `<h2 style="color:var(--hunt)">STAY PUT</h2><div class="big">${fmt(P.left)}</div><p>Runners are scattering. Cover your eyes. First ping drops when the timer hits zero.</p>`; oh.classList.add('on'); }
+  if (P.p === 'count') { oh.innerHTML = `<p>Get ready</p><div class="big">${Math.ceil(P.left / 1000)}</div><p>${v === 'hunter' ? 'Hunters wait at base.' : 'Runners: get ready to scatter.'}</p>${SAFE_LINE}`; oh.classList.add('on'); }
+  else if (P.p === 'head' && v === 'hunter') { oh.innerHTML = `<h2 style="color:var(--hunt)">STAY PUT</h2><div class="big">${fmt(P.left)}</div><p>Runners are scattering. Cover your eyes. First ping drops when the timer hits zero.</p>${SAFE_LINE}`; oh.classList.add('on'); }
   else oh.classList.remove('on');
   const op = $('#ovPause');
   if (c.pausedAt && P.p !== 'over') { const by = S.P[c.pausedBy]; op.innerHTML = `<h2>PAUSED</h2><p>Safety pause${by ? ' by ' + esc(by.name) : ''}. The clock is frozen. Pings are on hold.</p><button class="btn pri" data-act="resume" style="min-width:200px">Resume game</button><button class="btn ghost" data-act="leave">Leave game</button>`; op.classList.add('on'); }
@@ -1077,7 +1126,8 @@ setInterval(() => {
   if (S.phase !== P.p) { const was = S.phase; S.phase = P.p;
     if (S.practice) coach(P.p, v);
     if (P.p === 'head' && was === 'count') { toast(v === 'hunter' ? 'Runners are scattering. Wait!' : 'GO! Run!', v === 'hunter' ? 'hunt' : 'run', 4000); buzz([300]); sfx.warn(); feed('Head start began'); }
-    if (P.p === 'hunt' && was === 'head') { if (v !== 'runner') setTimeout(fitAll, 2500); toast('The hunt is on!', 'hunt', 4000); buzz([500]); sfx.warn(); feed('Hunt started'); }
+    if (P.p === 'hunt' && was === 'head') { if (watching()) setTimeout(fitAll, 2500); toast('The hunt is on!', 'hunt', 4000); buzz([500]); sfx.warn(); feed('Hunt started'); }
+    if (was === 'over' && P.p === 'hunt' && S.scr === 'over') { show('game'); toast('The game is still going', 'run'); dirty(); }
     if (P.p === 'over') { S.phase = 'over'; if (was && was !== 'over') endGame(P); else if (!was) endGame(P); }
   }
   if (c.pausedAt) { tickUI(); pocketTick(); return; }
@@ -1085,7 +1135,7 @@ setInterval(() => {
     for (const p of players()) { const l = S.locs[p.id]; if (p.role === 'hunter' && l && l.g === c.startAt && now() - l.t < 60000) S.hsnap[p.id] = { ...l, t: now() }; }
     if (c.hv === 'ping' && v === 'runner' && Object.keys(S.hsnap).length) feed('Hunter positions updated'); }
   if (P.p === 'count') { const sec = Math.ceil(P.left / 1000); if (sec !== S.cdBeep && sec <= 5) { S.cdBeep = sec; beep(sec <= 1 ? 1046 : 784, .12, 'square', 0, .1); buzz(40); } }
-  if (P.p === 'hunt' && v !== 'runner' && P.k !== S.fitK) { const first = S.fitK == null; S.fitK = P.k; if (!first && now() - (S.touched || 0) > 20000 && !S.target) setTimeout(fitAll, 2500); }
+  if (P.p === 'hunt' && watching() && P.k !== S.fitK) { const first = S.fitK == null; S.fitK = P.k; if (!first && now() - (S.touched || 0) > 20000 && !S.target) setTimeout(fitAll, 2500); }
   if (P.p === 'hunt' && v === 'runner') {
     if (P.k > S.lastK) { S.lastK = P.k; doPing('scheduled', P.k); }
     if (P.next <= 10000 && S.warned !== P.k) { S.warned = P.k; const b = $('#warnB'); b.textContent = 'Ping in 10 seconds'; b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 4000); sfx.warn(); buzz([80, 60, 80]); }
@@ -1116,34 +1166,53 @@ function doPing(why, k) {
 }
 function getCaught(by) {
   if (me.status !== 'active' || me.role !== 'runner') return;
+  if (isSafe(me)) return toast('You were just freed. Nobody can tag you yet.', 'run');
   mQ = mQ.filter(x => x[0] !== 'Tagged?' && x[0] !== 'You got caught?'); S.pend.clear(); // other hunters' tag prompts are now moot
   me.status = 'caught'; me.caughtAt = gt(); me.caughtBy = by || null;
   if (cfg().mode === 'infection') { me.role = 'hunter'; me.status = 'active'; me.infected = true; toast('You got infected. Now YOU hunt.', 'hunt', 5000); }
+  else if (cfg().mode === 'jailbreak') toast('Caught! Walk to the jail on the map. A teammate can break you out.', 'hunt', 7000);
   else toast('You\'re out. You can watch the rest of the game.', '', 5000);
   pubMe(); S.bus.pub('ev', { type: 'caught', id: me.id, by: by || null, g: cfg().startAt });
   S.P[me.id] = { ...me }; dirty();
 }
+function getFreed(by) {
+  if (ph().p !== 'hunt') return; me.was = [...(me.was || []), me.caughtBy].filter(Boolean).slice(-30); // the hunter keeps credit for the tag
+  me.status = 'active'; me.caughtAt = null; me.caughtBy = null; me.freedAt = gt(); const P = ph(); if (P.k != null) S.lastK = P.k; // no ping until the next one is due
+  pubMe(); S.bus.pub('ev', { type: 'freed', id: me.id, by, g: cfg().startAt });
+  toast('You are free! Run. Nobody can tag you for 30 seconds.', 'run', 6000); buzz([100, 50, 100, 50, 300]); sfx.good(); setTimeout(dirty, SAFE_MS + 500);
+}
+// Works out what a round needs before it starts: where the circle ends up and where the jail is
+function goLive(ms, extra = {}) {
+  const c = cfg(), z = c.zone; let end = null, jail = null;
+  if (z && !z.pts && c.shrink && c.drift && c.mode !== 'jailbreak') { const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * (z.r - Math.max(Math.min(50, z.r), z.r * .2)), [lat, lng] = move(z.lat, z.lng, Math.cos(a) * d, Math.sin(a) * d); end = { lat, lng }; }
+  if (c.mode === 'jailbreak') { const p = z && (!z.pts || inPoly(z, z.pts)) ? z : S.loc; if (!p) { toast('Turn on location first. The jail goes where you are standing.', 'hunt', 5000); return false; } if (z && !inZone(z, p)) { toast('Stand inside the play area to start. The jail goes where you are standing.', 'hunt', 5000); return false; } jail = { lat: p.lat, lng: p.lng }; }
+  setCfg({ state: 'live', startAt: now() + ms, pausedAt: null, pauseTotal: 0, winner: null, endT: null, end, jail, ...extra }); return true;
+}
+function kickBox(id) { const p = S.P[id]; if (!p || !isHost()) return;
+  modal('Remove ' + p.name + '?', 'They leave the game right away and stop seeing where anyone is. If a stranger got in, lock the game too.', [
+    { label: 'Remove', cls: 'hunt', fn: () => { if (isHost()) { S.bus.raw({ t: 'kick', id }); toast(p.name + ' was removed'); } } }, { label: 'Cancel' }]); }
+const tagsBy = (ps, id) => ps.reduce((n, p) => n + (p.caughtBy === id ? 1 : 0) + (p.was || []).filter(i => i === id).length, 0);
 function mvps(ps, c) {
   const rn = ps.filter(p => p.startRole === 'runner'), hn = ps.filter(p => p.role === 'hunter');
   const surv = rn.map(p => ({ p, t: (p.status === 'caught' || p.infected) ? (p.caughtAt || 0) - c.head : Infinity })).sort((a, b) => b.t - a.t)[0];
-  const tags = hn.map(p => ({ p, n: ps.filter(x => x.caughtBy === p.id).length })).sort((a, b) => b.n - a.n)[0];
+  const tags = hn.map(p => ({ p, n: tagsBy(ps, p.id) })).sort((a, b) => b.n - a.n)[0];
   const far = ps.slice().sort((a, b) => (b.dist || 0) - (a.dist || 0))[0];
   const cell = (lbl, p, sub) => `<div><span>${lbl}</span><b>${p ? esc(p.name) : '—'}</b><em>${sub}</em></div>`;
-  return `<div class="mvp">${cell('Hardest to catch', surv && surv.p, surv ? (surv.t === Infinity ? 'never caught' : 'lasted ' + fmt(Math.max(0, surv.t))) : '')}${cell('Top hunter', tags && tags.n ? tags.p : null, tags && tags.n ? tags.n + ' tag' + (tags.n === 1 ? '' : 's') : 'no tags')}${cell('Most ground', far && far.dist ? far : null, far ? fmtD(far.dist || 0) : '')}</div>`;
+  return `<div class="mvp">${cell('Hardest to catch', surv && surv.p, surv ? (surv.t === Infinity ? ((surv.p.was || []).length ? 'free at the end' : 'never caught') : 'lasted ' + fmt(Math.max(0, surv.t))) : '')}${cell('Top hunter', tags && tags.n ? tags.p : null, tags && tags.n ? tags.n + ' tag' + (tags.n === 1 ? '' : 's') : 'no tags')}${cell('Most ground', far && far.dist ? far : null, far ? fmtD(far.dist || 0) : '')}</div>`;
 }
 function endGame(P) {
   const c = cfg(), win = P.winner || c.winner || 'runners', ps = players(); WL && WL.release && WL.release().catch(() => {}); WL = null;
-  const iWon = win !== 'admin' && ((win === 'runners' && me.startRole === 'runner' && me.status === 'active' && me.role === 'runner') || (win === 'hunters' && (me.role === 'hunter')));
+  const iWon = win !== 'admin' && ((win === 'runners' && me.startRole === 'runner' && me.role === 'runner' && (me.status === 'active' || c.mode === 'jailbreak')) || (win === 'hunters' && (me.role === 'hunter')));
   iWon ? sfx.good() : sfx.bad(); buzz([300, 100, 300]);
   const caught = ps.filter(p => p.startRole === 'runner' && (p.status === 'caught' || p.infected)).length, total = ps.filter(p => p.startRole === 'runner').length;
   if (!S.practice) for (const p of ps) if (p.startRole === 'hunter') S.turns[p.id] = (S.turns[p.id] || 0) + 1; // so rematches give everyone a turn hunting
   const rows = ps.sort((a, b) => (a.startRole > b.startRole ? -1 : 1)).map(p => {
-    const out = p.startRole === 'runner' ? ((p.status === 'caught' || p.infected) ? `${p.infected ? 'Infected' : 'Caught'} at ${fmt(Math.max(0, (p.caughtAt || 0) - c.head))}${p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : ''}` : 'Survived') : 'Hunter';
+    const out = p.startRole === 'runner' ? ((p.status === 'caught' || p.infected) ? `${p.infected ? 'Infected' : 'Caught'} at ${fmt(Math.max(0, (p.caughtAt || 0) - c.head))}${p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : ''}` : (p.was || []).length ? 'Escaped jail' : 'Survived') : 'Hunter';
     return `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}${p.id === me.id ? ' (you)' : ''}</b><span>${out} · ${fmtD(p.dist || 0)} moved</span></div><span class="pill ${p.startRole === 'runner' ? 'run' : 'hunt'}">${p.startRole === 'runner' ? 'Runner' : 'Hunter'}</span></div>`; }).join('');
-  S.rep = { rec: S.rec || {}, ps: ps.map(p => ({ ...p })), end: Math.max(1000, P.t), head: c.head, zone: c.zone, rAt: c.shrink && c.zone && !c.zone.pts ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => zoneNow(i / 10 * P.t).r) : null };
+  S.rep = { rec: S.rec || {}, ps: ps.map(p => ({ ...p })), end: Math.max(1000, P.t), head: c.head, zone: c.zone, rAt: c.shrink && c.zone && !c.zone.pts ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => zoneNow(i / 10 * P.t)) : null };
   const canRep = Object.values(S.rep.rec).reduce((n, a) => n + a.length, 0) > 2;
-  const xp = S.practice ? 0 : 50 + (iWon ? 100 : 0) + 40 * ps.filter(p => p.caughtBy === me.id).length + Math.floor((me.dist || 0) / 100);
-  $('#overIn').innerHTML = `<div class="win ${win}"><h2>${win === 'runners' ? 'RUNNERS WIN' : win === 'admin' ? 'GAME ENDED' : 'HUNTERS WIN'}</h2><p>${win === 'admin' ? 'An admin ended this game.' : iWon ? 'You won.' : 'Better luck next round.'}${xp ? ` +${xp} XP` : ''}</p></div>
+  const xp = S.practice ? 0 : 50 + (iWon ? 100 : 0) + 40 * tagsBy(ps, me.id) + Math.floor((me.dist || 0) / 100);
+  $('#overIn').innerHTML = `<div class="win ${win}"><h2>${win === 'runners' ? 'RUNNERS WIN' : win === 'admin' ? 'GAME ENDED' : 'HUNTERS WIN'}</h2><p>${win === 'admin' ? 'This game was ended early.' : iWon ? 'You won.' : 'Better luck next round.'}${xp ? ` +${xp} XP` : ''}</p></div>
     <div id="overBtn"></div>${canRep ? '<button class="btn" data-act="replay">Watch the replay</button>' : ''}
     ${mvps(ps, c)}
     <div class="stats"><div><b>${fmt(Math.max(0, Math.min(P.t, c.head + c.dur) - c.head))}</b><span>hunt time</span></div><div><b>${caught}/${total}</b><span>runners caught</span></div><div><b>${fmtD(me.dist)}</b><span>you moved</span></div></div>
@@ -1159,7 +1228,7 @@ function rematch() {
   ps.forEach(p => as[p.id] = 'runner');
   ps.filter(online).map(p => [key(p), Math.random(), p.id]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).forEach(x => as[x[2]] = 'hunter');
   for (const id in S.P) S.bus.clear('ping/' + id);
-  setCfg({ state: 'live', startAt: now() + 10000, pausedAt: null, pauseTotal: 0, winner: null, endT: null, assign: as, assignV: (cfg().assignV || 0) + 1 });
+  goLive(10000, { assign: as, assignV: (cfg().assignV || 0) + 1 });
 }
 function gpsCheck(ps, go) {
   const weak = ps.filter(p => p.gps == null || p.gps < 0 || p.gps > 80).map(p => p.name);
@@ -1170,7 +1239,7 @@ function overBtns() { const e = $('#overBtn'); if (e) e.innerHTML = S.practice ?
 async function leave(silent) {
   if (!silent) closeModal();
   if (S.bus) { if (!S.practice && !silent) { S.bus.clear('p/' + me.id); S.bus.clear('ping/' + me.id); } S.bus.close(); }
-  stopPractice(); clearInterval(S.hb); pocket(false); S.hostWas = null;
+  stopPractice(); stopGPS(); clearInterval(S.hb); pocket(false); S.hostWas = null;
   S.bus = null; S.code = null; S.cfg = null; S.P = {}; S.pings = {}; S.locs = {}; S.phase = null; me.g = 0; me.status = 'active'; me.infected = false; S.sim = false; S.walkTo = null;
   if (S.map) for (const k in S.mk) { S.mk[k].remove(); delete S.mk[k]; }
   if (!S.practice && !silent) { store.del('last'); $('#rejoinBtn').hidden = true; } S.practice = false; loadStatus();
@@ -1203,7 +1272,7 @@ document.addEventListener('click', e => {
   if (a === 'role') { if (c.state !== 'lobby') return; me.role = b.dataset.v; pubMe(); }
   if (a === 'set' && isHost()) { const k = b.dataset.k; let v = b.dataset.v;
     if (k === 'mode' || k === 'hv') return setCfg({ [k]: v });
-    if (k === 'fuzzy' || k === 'abil' || k === 'shrink') return setCfg({ [k]: v === 'true' });
+    if (k === 'fuzzy' || k === 'abil' || k === 'shrink' || k === 'drift' || k === 'lock') return setCfg({ [k]: v === 'true' });
     if (k === 'zone') { v = +v; if (!v) return setCfg({ zone: null }); const ctr = S.loc || (c.zone) || null; if (!ctr) { toast('Need your location to set a boundary', 'hunt'); return; } return setCfg({ zone: { lat: ctr.lat, lng: ctr.lng, r: v } }); }
     setCfg({ [k]: +v }); }
   if (a === 'zonehere' && isHost() && S.loc && c.zone && !c.zone.pts) setCfg({ zone: { lat: S.loc.lat, lng: S.loc.lng, r: c.zone.r } });
@@ -1220,10 +1289,17 @@ document.addEventListener('click', e => {
     setTimeout(() => { const i = $('#numIn'); if (i) { i.focus(); i.select(); } }, 60); }
   if (a === 'draw' && isHost()) openDraw();
   if (a === 'preset' && isHost()) { const x = PRESETS.find(x => x[0] === b.dataset.v); if (x) setCfg({ ...x[3] }); }
-  if (a === 'start' && isHost()) { gpsCheck(players(), () => setCfg({ state: 'live', startAt: now() + 5000, pausedAt: null, pauseTotal: 0, winner: null, endT: null })); }
+  if (a === 'start' && isHost()) { gpsCheck(players(), () => goLive(5000)); }
   if (a === 'rematch' && isHost() && c.state === 'over') gpsCheck(players().filter(online), () => { if (isHost() && cfg().state === 'over') rematch(); });
-  if (a === 'relobby' && isHost()) { for (const id in S.P) S.bus.clear('ping/' + id); setCfg({ state: 'lobby', startAt: 0, winner: null, endT: null, pausedAt: null, pauseTotal: 0 }); }
+  if (a === 'relobby' && isHost()) { for (const id in S.P) S.bus.clear('ping/' + id); setCfg({ state: 'lobby', end: null, jail: null, startAt: 0, winner: null, endT: null, pausedAt: null, pauseTotal: 0 }); }
   if (a === 'leave') { if (S.scr === 'game' && P.p !== 'over') modal('Leave the game?', 'You can rejoin with the same code.', [{ label: 'Leave', cls: 'hunt', fn: leave }, { label: 'Stay' }]); else leave(); }
+  if (a === 'kick') kickBox(b.dataset.id);
+  if (a === 'kicklist' && isHost()) modal('Remove a player', '', [...players().filter(p => p.id !== me.id).map(p => ({ label: p.name, fn: () => setTimeout(() => kickBox(p.id), 0) })), { label: 'Cancel' }]);
+  if (a === 'lock' && isHost()) { setCfg({ lock: !c.lock }); toast(cfg().lock ? 'Locked. Nobody new can join.' : 'Anyone with the code can join'); }
+  if (a === 'endall' && isHost()) modal('End the game for everyone?', 'Nobody wins and it does not count as a win or a loss.', [{ label: 'End game', cls: 'hunt', fn: () => { if (isHost() && cfg().state === 'live') setCfg({ state: 'over', winner: 'admin', endT: gt() }); } }, { label: 'Keep playing' }]);
+  if (a === 'free' && S.net !== 'online') return toast('No connection. Try again in a moment.', 'hunt');
+  if (a === 'free' && view() === 'runner' && P.p === 'hunt' && !c.pausedAt && jailD() <= JAIL_R && now() - (S.freeAt || 0) > 3000) { S.freeAt = now(); S.freeGot = 0; S.bus.pub('ev', { type: 'free', from: me.id, g: c.startAt }); setTimeout(() => { if (S.code && !S.freeGot) toast('Nobody has reached the jail yet'); }, 2500); }
+  if (a === 'copyurl') navigator.clipboard.writeText(location.href).then(() => toast('Link copied. Paste it into Safari or Chrome.', '', 5000), () => toast(location.href, '', 9000));
   if (a === 'caught') modal("You got caught?", 'Only tap this if a hunter actually tagged you.', [
     ...players().filter(p => p.role === 'hunter' && p.id !== me.id).map(p => ({ label: 'Tagged by ' + p.name, cls: 'hunt', fn: () => getCaught(p.id) })), { label: 'Never mind' }]);
   if (a === 'tag') { const id = b.dataset.id, p = S.P[id]; if (!p) return;
@@ -1245,7 +1321,7 @@ document.addEventListener('click', e => {
   if (a === 'untarget') setTarget(null);
   if (a === 'feedall') { S.feedAll = !S.feedAll; dirty(); }
   if (a === 'mute') { S.muted = !S.muted; store.set('muted', S.muted); muteIcon(); toast(S.muted ? 'Sounds off' : 'Sounds on'); if (!S.muted) sfx.ping(); }
-  if (a === 'focus') { if (view() !== 'runner') setTarget(S.target === b.dataset.id ? null : b.dataset.id); else focusPlayer(b.dataset.id); }
+  if (a === 'focus') { if (watching()) setTarget(S.target === b.dataset.id ? null : b.dataset.id); else focusPlayer(b.dataset.id); }
   if (a === 'sheet') sheetTo(S.sheet === 'half' ? 'full' : S.sheet === 'full' ? 'peek' : 'half');
 });
 async function shareText(text) {
@@ -1253,7 +1329,7 @@ async function shareText(text) {
   try { await navigator.clipboard.writeText(text + ' ' + location.origin); toast('Result copied'); } catch (e) { toast('Could not share', 'hunt'); }
 }
 function howBox() {
-  modal('How to play', `<ol style="margin:0;padding-left:20px;display:grid;gap:8px"><li>One person creates a game. Everyone else joins with the code or QR.</li><li>Pick <b style="color:var(--run)">Runner</b> or <b style="color:var(--hunt)">Hunter</b>.</li><li>Runners get a head start. After that, hunters see where each runner was every time the ping timer hits zero.</li><li>Hunters tag runners in person. The runner taps "I'm caught".</li><li>Runners win if anyone is still free when time runs out.</li></ol>
+  modal('How to play', `<ol style="margin:0;padding-left:20px;display:grid;gap:8px"><li>One person creates a game. Everyone else joins with the code or QR.</li><li>Pick <b style="color:var(--run)">Runner</b> or <b style="color:var(--hunt)">Hunter</b>.</li><li>Runners get a head start. After that, hunters see where each runner was every time the ping timer hits zero.</li><li>Hunters tag runners in person. The runner taps "I'm caught".</li><li>Runners win if anyone is still free when time runs out.</li></ol>${IOS ? '<div style="margin-top:12px">iPhones can\'t vibrate for websites. Turn off silent mode or wear one earbud to hear alerts.</div>' : ''}
     <div style="margin-top:12px">Keep Pinged open while you play. Use <b style="color:var(--ink)">Pocket mode</b> instead of locking your phone.</div>`, [{ label: 'Try training', cls: 'pri', fn: () => { if (needName()) startPractice(); } }, { label: 'Close' }], true);
 }
 function setBox() {
@@ -1307,7 +1383,7 @@ function closeRep() { clearInterval(RP.t); RP.on = false; $('#rep').classList.re
 function drawRep() {
   const R = S.rep, T = RP.f * R.end; $('#repS').value = Math.round(RP.f * 1000); $('#repT').textContent = fmt(T); $('#repP').textContent = RP.on ? 'Pause' : 'Play';
   const put = (k, make, upd) => { if (RP.ly[k]) upd(RP.ly[k]); else RP.ly[k] = make().addTo(RP.map); };
-  if (R.rAt && RP.ly.zone) { const x = RP.f * 10, i = Math.min(9, Math.floor(x)); RP.ly.zone.setRadius(R.rAt[i] + (R.rAt[i + 1] - R.rAt[i]) * (x - i)); }
+  if (R.rAt && RP.ly.zone) { const x = RP.f * 10, i = Math.min(9, Math.floor(x)); const a = R.rAt[i], b = R.rAt[i + 1], m = k => a[k] + (b[k] - a[k]) * (x - i); RP.ly.zone.setLatLng([m('lat'), m('lng')]); RP.ly.zone.setRadius(m('r')); }
   for (const p of R.ps) {
     const a = (R.rec[p.id] || []).filter(x => x[0] <= T), out = p.startRole === 'runner' && p.caughtAt != null && (p.status === 'caught' || p.infected) && T >= p.caughtAt;
     const hunter = p.startRole === 'hunter' || (out && p.infected), col = hunter ? '#ff3b55' : out ? '#777777' : '#3ad1ff', key = p.id + (out ? 'o' : '');

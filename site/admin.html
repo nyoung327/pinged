@@ -217,7 +217,7 @@ VIEWS.live = async () => {
   const card = r => { const [s, c] = STATE(r), ig = (r.players || []).filter(p => p.inGame), on = ig.filter(p => p.online).length;
     const rn = ig.filter(p => (p.startRole || p.role) === 'runner'), alive = rn.filter(p => p.role === 'runner' && p.status === 'active').length;
     return `<button class="room" data-room="${esc(r.code)}"><div class="top"><span class="code">${esc(r.code)}</span><span class="pill ${c}">${s}</span></div>
-      <div class="mute" style="font-size:13px">Host ${esc(r.host || '—')} · ${r.mode === 'infection' ? 'Infection' : 'Classic'} · ${on}/${ig.length} online</div>
+      <div class="mute" style="font-size:13px">Host ${esc(r.host || '—')} · ${({ infection: 'Infection', jailbreak: 'Jailbreak' }[r.mode] || 'Classic')} · ${on}/${ig.length} online</div>
       ${r.state === 'live' ? `<div style="font-size:13px"><b style="color:var(--run)">${alive}</b> of ${rn.length} runners still free · started ${ago(r.startAt)}</div>` : ''}</button>`; };
   const stale = rooms.filter(r => !r.connected);
   $('#main').innerHTML = `<div class="grid"><p class="mute" style="margin:0;font-size:13px">Refreshes every 5 seconds. Tap a game to message it, kick someone or end it. Player locations are never shown here.</p>
@@ -230,7 +230,7 @@ async function openRoom(code, quiet) {
   const [s, c] = STATE(r), ps = (r.players || []).sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
   const role = p => p.role === 'hunter' ? `<span class="pill hunt">${p.infected ? 'Infected' : 'Hunter'}</span>` : p.status === 'caught' ? '<span class="pill dead">Caught</span>' : '<span class="pill run">Runner</span>';
   $('#sbox').innerHTML = `<div class="hd"><h2 style="letter-spacing:.12em">${esc(r.code)}</h2><span class="pill ${c}">${s}</span><button class="btn sm" data-close>Close</button></div>
-    <dl class="kv"><dt>Host</dt><dd>${esc(r.host || '—')}</dd><dt>Mode</dt><dd>${r.mode === 'infection' ? 'Infection' : 'Classic'} · pings every ${dur(r.ping)} · ${r.fuzzy ? 'fuzzy' : 'exact'} · abilities ${r.abil ? 'on' : 'off'}</dd>
+    <dl class="kv"><dt>Host</dt><dd>${esc(r.host || '—')}</dd><dt>Mode</dt><dd>${({ infection: 'Infection', jailbreak: 'Jailbreak' }[r.mode] || 'Classic')} · pings every ${dur(r.ping)} · ${r.fuzzy ? 'fuzzy' : 'exact'} · abilities ${r.abil ? 'on' : 'off'}</dd>
     <dt>Length</dt><dd>${dur(r.dur)} with ${dur(r.head)} head start</dd><dt>Boundary</dt><dd>${r.zoneR === -1 ? 'custom drawn shape' : r.zoneR ? r.zoneR + ' m circle' : 'none'}</dd><dt>Hunters visible</dt><dd>${{ off: 'no', ping: 'on each ping', live: 'live' }[r.hv || 'off']}</dd>${r.state === 'live' ? `<dt>Started</dt><dd>${when(r.startAt)}</dd>` : ''}</dl>
     <div class="card"><h3>Players (${ps.length})</h3><div class="list">${ps.length ? ps.map(p => `<div class="item"><span class="dot ${p.online ? '' : 'off'}"></span><div class="main"><b>${esc(p.name)}</b><span>${p.online ? 'Connected' : 'Not connected'}${p.inGame ? '' : ' · joined late'}</span></div>${role(p)}
       <button class="btn sm" data-player="${esc(p.id)}">Profile</button><button class="btn sm red" data-kick="${esc(p.id)}" data-name="${esc(p.name)}">Kick</button></div>`).join('') : '<div class="empty">No players</div>'}</div></div>
@@ -277,12 +277,12 @@ async function openPlayer(id) {
 VIEWS.games = async () => {
   const { games } = await api('games');
   $('#main').innerHTML = `<div class="card"><h3>Finished games <span class="mute" style="font-size:12px;font-weight:500">${games.length} most recent</span></h3><div class="list">${games.length ? games.map(g => { const [w, c] = WIN[g.winner] || WIN.unknown;
-    return `<button class="item" data-game="${g.gid}"><div class="main"><b>${esc(g.code)} · ${g.mode === 'infection' ? 'Infection' : 'Classic'}</b><span>${when(g.started)} · host ${esc(g.host || '—')} · ${g.runners} runners, ${g.hunters} hunters</span></div><span class="pill ${c}">${w}</span><div class="num"><b>${dur(g.dur)}</b>long</div></button>`; }).join('') : '<div class="empty">No games finished yet</div>'}</div></div>`;
+    return `<button class="item" data-game="${g.gid}"><div class="main"><b>${esc(g.code)} · ${({ infection: 'Infection', jailbreak: 'Jailbreak' }[g.mode] || 'Classic')}</b><span>${when(g.started)} · host ${esc(g.host || '—')} · ${g.runners} runners, ${g.hunters} hunters</span></div><span class="pill ${c}">${w}</span><div class="num"><b>${dur(g.dur)}</b>long</div></button>`; }).join('') : '<div class="empty">No games finished yet</div>'}</div></div>`;
 };
 async function openGame(gid) {
   sheetRoom = null; const { game: g } = await api('game', { gid }); openSheet(); const [w, c] = WIN[g.winner] || WIN.unknown, names = Object.fromEntries(g.detail.map(p => [p.id, p.name]));
   $('#sbox').innerHTML = `<div class="hd"><h2 style="letter-spacing:.1em">${esc(g.code)}</h2><span class="pill ${c}">${w}</span><button class="btn sm" data-close>Close</button></div>
-    <dl class="kv"><dt>Played</dt><dd>${when(g.started)}</dd><dt>Mode</dt><dd>${g.mode === 'infection' ? 'Infection' : 'Classic'}</dd><dt>Hunt time</dt><dd>${dur(g.dur)}</dd><dt>Host</dt><dd>${esc(g.host || '—')}</dd></dl>
+    <dl class="kv"><dt>Played</dt><dd>${when(g.started)}</dd><dt>Mode</dt><dd>${({ infection: 'Infection', jailbreak: 'Jailbreak' }[g.mode] || 'Classic')}</dd><dt>Hunt time</dt><dd>${dur(g.dur)}</dd><dt>Host</dt><dd>${esc(g.host || '—')}</dd></dl>
     <div class="card"><div class="list">${g.detail.map(p => { const rr = p.startRole === 'runner', out = rr ? (p.status === 'caught' || p.infected ? `${p.infected ? 'Infected' : 'Caught'}${p.caughtBy && names[p.caughtBy] ? ' by ' + esc(names[p.caughtBy]) : ''}` : 'Survived') : 'Hunter';
       return `<button class="item" data-player="${esc(p.id)}"><div class="main"><b>${esc(p.name)}</b><span>${out} · ${km(p.dist)} moved</span></div><span class="pill ${rr ? 'run' : 'hunt'}">${rr ? 'Runner' : 'Hunter'}</span></button>`; }).join('')}</div></div>`;
 }
