@@ -12,7 +12,7 @@ Real-life GPS manhunt game + admin panel, running on Cloudflare Workers.
 2. Click **uploading an existing file**. Drag in everything inside the unzipped Pinged folder (`site`, `server`, `wrangler.toml`, `README.md`), not the folder itself. Commit to **main**.
 3. Cloudflare dashboard, then **Workers & Pages**, then **Create**, then **Import a repository**. Pick `pinged`.
 4. Leave **Root directory** empty. **Deploy command:** `npx wrangler deploy`. Click **Deploy**.
-5. Open `https://pinged.<your-subdomain>.workers.dev/api/ping`. It should say `{"pinged":true,"build":6}`.
+5. Open `https://pinged.<your-subdomain>.workers.dev/api/ping`. It should say `{"pinged":true,"build":7}`.
 
 ## Admin
 
