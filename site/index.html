@@ -11,6 +11,17 @@
 <title>Pinged — real-life manhunt</title>
 <meta name="claude:search" content="A real-world GPS manhunt game for phones. Runners hide while hunters chase them, and runners' locations are pinged to hunters on a timer. Includes lobbies with codes, a live map, head start, boundary zone, abilities, tagging and a practice mode against bots. Similar to Scram and other manhunt or hide-and-seek apps.">
 <meta name="description" content="Real-life GPS manhunt for you and your friends. Runners hide, hunters chase, and the map gives you away.">
+<link rel="canonical" href="{{origin}}/">
+<!--og--><meta property="og:type" content="website">
+<meta property="og:site_name" content="Pinged">
+<meta property="og:title" content="Pinged: real-life manhunt">
+<meta property="og:description" content="Runners hide, hunters chase, and the map gives you away. Free, in your phone's browser.">
+<meta property="og:url" content="{{origin}}/">
+<meta property="og:image" content="{{origin}}/icons/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pinged, a real-life manhunt game">
+<meta name="twitter:card" content="summary_large_image"><!--/og-->
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
@@ -121,7 +132,7 @@ textarea.inp{height:120px;padding:12px 14px;resize:none;font-size:16px}
       <button data-act="settings"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>Settings</button>
     </div>
     <button class="btn" id="installBtn" data-act="install" hidden>Install the app</button>
-    <div class="foot"><button data-act="feedback">Send feedback</button><a href="/privacy">Privacy</a></div>
+    <div class="foot"><button data-act="feedback">Send feedback</button><a href="/manhunt">Manhunt guide</a><a href="/privacy">Privacy</a></div>
   </div>
 </section>
 
@@ -420,7 +431,7 @@ details.cust summary::-webkit-details-marker{display:none}
 {
 /* ---------- basics ---------- */
 const Q = new URLSearchParams(location.search), DEV = Q.has('dev') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname); // walking by tapping would be cheating on the real site
-const BUILD = 7;
+const BUILD = 8;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let SKEW = 0; // phone clock vs server clock, so a phone with the wrong time still pings on schedule
@@ -580,13 +591,16 @@ function netStatus(s) { S.net = s; const t = { online: 'Online', connecting: 'Co
 
 /* ---------- home ---------- */
 $('#nm').value = me.name;
-if (/^#[A-Za-z0-9]{6}$/.test(location.hash)) $('#jc').value = location.hash.slice(1).toUpperCase();
+const invited = (location.pathname.match(/^\/j\/([A-Za-z0-9]{6})\/?$/) || location.hash.match(/^#([A-Za-z0-9]{6})$/) || [])[1]; // older invites used #CODE
+const inviteLook = (on) => { $('#home .title p').textContent = on ? "You're invited to a game. Add your name, then tap Join." : 'Real-life manhunt. Runners hide. Hunters chase. The map tells on you.';
+  $('[data-act=create]').classList.toggle('pri', !on); $('[data-act=join]').classList.toggle('pri', on); };
+if (invited) { $('#jc').value = invited.toUpperCase(); inviteLook(true); }
 if (store.get('last', null)) $('#rejoinBtn').hidden = false, $('#rejoinBtn').textContent = 'Rejoin ' + store.get('last');
 function needName() { const n = $('#nm').value.trim().slice(0, 16); if (!n) { $('#nm').focus(); toast('Enter your name first', 'hunt'); return false; } me.name = n; store.set('name', n); return true; }
 
 const newCode = () => { let c = ''; for (let i = 0; i < 6; i++) c += CODE_ABC[crypto.getRandomValues(new Uint8Array(1))[0] % CODE_ABC.length]; return c; };
 async function enterRoom(code, create, tries = 0) {
-  S.code = code; S.P = {}; S.locs = {}; S.pings = {}; S.feed = []; S.cfg = null; S.hostWas = null; S.practice = false; S.phase = null; S.joining = true;
+  S.code = code; S.P = {}; S.locs = {}; S.pings = {}; S.feed = []; S.cfg = null; S.hostWas = null; S.practice = false; S.phase = null; S.assignV = null; S.turns = {}; S.joining = true;
   $('#lcode').textContent = code;
   modal('Connecting…', create ? 'Setting up your game' : 'Joining game ' + esc(code), []);
   const bus = new WsBus(code, create); S.bus = bus; bus.onStatus = netStatus; bus.onMsg = onMsg;
@@ -598,7 +612,7 @@ async function enterRoom(code, create, tries = 0) {
     if (e.code === 'nogame') { store.del('last'); $('#rejoinBtn').hidden = true; }
     return fatal(e.code, e.msg, true);
   }
-  history.replaceState(null, '', '#' + code);
+  history.replaceState(null, '', '/j/' + code + location.search);
   if (create) {
     S.cfg = { host: me.id, state: 'lobby', mode: 'classic', ping: 120000, head: 120000, dur: 1800000, fuzzy: false, abil: true, rech: 600000, shrink: false, zone: null, startAt: 0, pausedAt: null, pauseTotal: 0, v: 1 };
     bus.pub('cfg', S.cfg, true);
@@ -698,7 +712,8 @@ function onCfg() {
   const c = cfg();
   if (S.hostWas && S.hostWas !== c.host && !S.joining) { if (c.host === me.id) toast("You're the host now", 'ping', 5000); else if (S.P[c.host]) toast(S.P[c.host].name + ' is the host now'); }
   S.hostWas = c.host; overBtns();
-  if (c.assign && c.assignV && c.assignV !== S.assignV && c.assign[me.id]) { S.assignV = c.assignV; if (me.role !== c.assign[me.id]) { me.role = c.assign[me.id]; pubMe(); } }
+  if (c.assign && c.assignV && c.assignV !== S.assignV && c.assign[me.id]) { S.assignV = c.assignV; if (me.role !== c.assign[me.id]) { me.role = c.assign[me.id]; if (!S.joining) pubMe(); }
+    if (c.state === 'live' && !S.joining) toast(me.role === 'hunter' ? 'Rematch! You hunt this time.' : 'Rematch! You run this time.', me.role === 'hunter' ? 'hunt' : 'run', 6000); }
   if (!S.joining) routeByState(false); dirty();
 }
 function routeByState(first) {
@@ -1121,6 +1136,7 @@ function endGame(P) {
   const iWon = win !== 'admin' && ((win === 'runners' && me.startRole === 'runner' && me.status === 'active' && me.role === 'runner') || (win === 'hunters' && (me.role === 'hunter')));
   iWon ? sfx.good() : sfx.bad(); buzz([300, 100, 300]);
   const caught = ps.filter(p => p.startRole === 'runner' && (p.status === 'caught' || p.infected)).length, total = ps.filter(p => p.startRole === 'runner').length;
+  if (!S.practice) for (const p of ps) if (p.startRole === 'hunter') S.turns[p.id] = (S.turns[p.id] || 0) + 1; // so rematches give everyone a turn hunting
   const rows = ps.sort((a, b) => (a.startRole > b.startRole ? -1 : 1)).map(p => {
     const out = p.startRole === 'runner' ? ((p.status === 'caught' || p.infected) ? `${p.infected ? 'Infected' : 'Caught'} at ${fmt(Math.max(0, (p.caughtAt || 0) - c.head))}${p.caughtBy && S.P[p.caughtBy] ? ' by ' + esc(S.P[p.caughtBy].name) : ''}` : 'Survived') : 'Hunter';
     return `<div class="trow"><div class="av" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</div><div class="n"><b>${esc(p.name)}${p.id === me.id ? ' (you)' : ''}</b><span>${out} · ${fmtD(p.dist || 0)} moved</span></div><span class="pill ${p.startRole === 'runner' ? 'run' : 'hunt'}">${p.startRole === 'runner' ? 'Runner' : 'Hunter'}</span></div>`; }).join('');
@@ -1136,7 +1152,21 @@ function endGame(P) {
   S.resText = `Pinged manhunt: ${win === 'runners' ? 'runners win' : win === 'hunters' ? 'hunters win' : 'game ended early'}. ${caught} of ${total} runners caught.` + (me.startRole === 'runner' ? (me.status === 'active' && me.role === 'runner' ? ' I survived.' : ' I got caught.') : ' I was hunting.') + ` I covered ${fmtD(me.dist)}.`;
   overBtns(); pocket(false); show('over');
 }
-function overBtns() { const e = $('#overBtn'); if (e) e.innerHTML = S.practice ? '<button class="btn pri" data-act="practice" style="width:100%">Play again</button>' : isHost() ? '<button class="btn pri" data-act="relobby" style="width:100%">Back to lobby</button>' : '<div class="note">Waiting for the host to start a new round…</div>'; }
+// Same number of hunters as last round, picked from whoever has hunted least. Last round's hunters go back to running first.
+const rematchN = () => { const on = players().filter(online).length; return Math.min(Math.max(1, on - 1), Math.max(1, players().filter(p => p.startRole === 'hunter').length)); };
+function rematch() {
+  const ps = players(), as = {}, n = rematchN(), key = p => (S.turns[p.id] || 0) * 2 + (p.startRole === 'hunter' ? 1 : 0);
+  ps.forEach(p => as[p.id] = 'runner');
+  ps.filter(online).map(p => [key(p), Math.random(), p.id]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).forEach(x => as[x[2]] = 'hunter');
+  for (const id in S.P) S.bus.clear('ping/' + id);
+  setCfg({ state: 'live', startAt: now() + 10000, pausedAt: null, pauseTotal: 0, winner: null, endT: null, assign: as, assignV: (cfg().assignV || 0) + 1 });
+}
+function gpsCheck(ps, go) {
+  const weak = ps.filter(p => p.gps == null || p.gps < 0 || p.gps > 80).map(p => p.name);
+  if (!weak.length) return go();
+  modal('GPS check', `${esc(weak.join(', '))} ${weak.length === 1 ? 'has' : 'have'} no GPS or weak GPS right now, so their pings may be off. Tell them to allow location and step outside.`, [{ label: 'Start anyway', cls: 'pri', fn: go }, { label: 'Wait' }]);
+}
+function overBtns() { const e = $('#overBtn'); if (e) e.innerHTML = S.practice ? '<button class="btn pri" data-act="practice" style="width:100%">Play again</button>' : isHost() ? `${players().filter(online).length > 1 ? `<button class="btn pri" data-act="rematch" style="width:100%;margin-bottom:8px">Rematch with ${rematchN() > 1 ? 'new hunters' : 'a new hunter'}</button>` : ''}<button class="btn" data-act="relobby" style="width:100%">Back to lobby</button>` : '<div class="note">Waiting for the host to start a new round…</div>'; }
 async function leave(silent) {
   if (!silent) closeModal();
   if (S.bus) { if (!S.practice && !silent) { S.bus.clear('p/' + me.id); S.bus.clear('ping/' + me.id); } S.bus.close(); }
@@ -1144,7 +1174,7 @@ async function leave(silent) {
   S.bus = null; S.code = null; S.cfg = null; S.P = {}; S.pings = {}; S.locs = {}; S.phase = null; me.g = 0; me.status = 'active'; me.infected = false; S.sim = false; S.walkTo = null;
   if (S.map) for (const k in S.mk) { S.mk[k].remove(); delete S.mk[k]; }
   if (!S.practice && !silent) { store.del('last'); $('#rejoinBtn').hidden = true; } S.practice = false; loadStatus();
-  history.replaceState(null, '', location.pathname + location.search); show('home');
+  history.replaceState(null, '', '/' + location.search); if (invited && !silent) { inviteLook(false); $('#jc').value = ''; } show('home');
 }
 
 document.addEventListener('click', e => {
@@ -1190,10 +1220,8 @@ document.addEventListener('click', e => {
     setTimeout(() => { const i = $('#numIn'); if (i) { i.focus(); i.select(); } }, 60); }
   if (a === 'draw' && isHost()) openDraw();
   if (a === 'preset' && isHost()) { const x = PRESETS.find(x => x[0] === b.dataset.v); if (x) setCfg({ ...x[3] }); }
-  if (a === 'start' && isHost()) { const go = () => setCfg({ state: 'live', startAt: now() + 5000, pausedAt: null, pauseTotal: 0, winner: null, endT: null });
-    const weak = players().filter(p => p.gps == null || p.gps < 0 || p.gps > 80).map(p => p.name);
-    if (weak.length) modal('GPS check', `${esc(weak.join(', '))} ${weak.length === 1 ? 'has' : 'have'} no GPS or weak GPS right now, so their pings may be off. Tell them to allow location and step outside.`, [{ label: 'Start anyway', cls: 'pri', fn: go }, { label: 'Wait' }]);
-    else go(); }
+  if (a === 'start' && isHost()) { gpsCheck(players(), () => setCfg({ state: 'live', startAt: now() + 5000, pausedAt: null, pauseTotal: 0, winner: null, endT: null })); }
+  if (a === 'rematch' && isHost() && c.state === 'over') gpsCheck(players().filter(online), () => { if (isHost() && cfg().state === 'over') rematch(); });
   if (a === 'relobby' && isHost()) { for (const id in S.P) S.bus.clear('ping/' + id); setCfg({ state: 'lobby', startAt: 0, winner: null, endT: null, pausedAt: null, pauseTotal: 0 }); }
   if (a === 'leave') { if (S.scr === 'game' && P.p !== 'over') modal('Leave the game?', 'You can rejoin with the same code.', [{ label: 'Leave', cls: 'hunt', fn: leave }, { label: 'Stay' }]); else leave(); }
   if (a === 'caught') modal("You got caught?", 'Only tap this if a hunter actually tagged you.', [
@@ -1233,7 +1261,7 @@ function setBox() {
   modal('Settings', `<div class="set"><div class="lbl">Distances</div>${sg('units', IMP, 'Feet and miles', 'Meters')}</div><div class="set"><div class="lbl">Sounds</div>${sg('sound', !S.muted, 'On', 'Off')}</div>`, [{ label: 'Done', cls: 'pri' }], true);
 }
 async function shareCode() {
-  const url = location.origin + location.pathname + '#' + S.code;
+  const url = inviteUrl();
   try { if (navigator.share) { await navigator.share({ title: 'Pinged manhunt', text: 'Join my manhunt. Code: ' + S.code, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText('Join my manhunt on Pinged: ' + url + ' (code ' + S.code + ')'); toast('Invite link copied'); } catch (e) { toast('Code: ' + S.code, '', 5000); }
 }
@@ -1333,7 +1361,7 @@ async function installApp() {
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 /* ---------- QR invite ---------- */
-const inviteUrl = () => location.origin + location.pathname + '#' + S.code;
+const inviteUrl = () => location.origin + '/j/' + S.code;
 // Small QR maker: byte mode, error level L, versions 1-5 (up to 106 characters, plenty for an invite link)
 function qrMatrix(text) {
   const data = new TextEncoder().encode(text), CAP = [0, 19, 34, 55, 80, 108], ECC = [0, 7, 10, 15, 20, 26];

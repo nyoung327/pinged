@@ -1,5 +1,5 @@
 // Lets Pinged open without a signal (training mode still works). Online, you always get the newest version.
-const CACHE = "pinged-7";
+const CACHE = "pinged-8";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png"];
 const LIBS = ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
 
@@ -22,11 +22,11 @@ self.addEventListener("fetch", e => {
   if (r.method !== "GET") return;
   if (u.origin === location.origin) {
     if (r.mode === "navigate") {
-      if (u.pathname !== "/") return; // admin and privacy always come from the server
+      if (u.pathname !== "/" && !u.pathname.startsWith("/j/")) return; // other pages always come from the server
       e.respondWith((async () => {
         try {
           const res = await fetch(r);
-          if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put("/", copy))); }
+          if (res.ok && u.pathname === "/") { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put("/", copy))); }
           return res;
         } catch (err) { return (await caches.match("/")) || Response.error(); }
       })());
