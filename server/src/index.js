@@ -2,7 +2,7 @@
 // Room = one live game (everyone's phone connects to it). Hub = the whole site's memory (players, games, bans, admin).
 import { DurableObject } from "cloudflare:workers";
 
-const BUILD = 5;
+const BUILD = 6;
 const DEFAULT_PASS = "67420";          // admin passcode until you change it in the admin panel
 const TOKEN_HOURS = 12;
 
@@ -14,6 +14,56 @@ const roomOf = (env, code) => env.ROOM.get(env.ROOM.idFromName(code));
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("pinged-admin:" + s)));
 const randHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+const HOST_GONE_MS = 45e3;           // host silent this long = someone else takes over
+
+/* ---------- everything a phone sends is checked here before other phones see it ---------- */
+const num = (v, lo, hi, d = 0) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+const pick = (v, list, d) => list.includes(v) ? v : d;
+const pid = v => typeof v === "string" && /^[a-z0-9]{6,24}$/.test(v) ? v : null;
+const isLat = v => typeof v === "number" && Math.abs(v) <= 90, isLng = v => typeof v === "number" && Math.abs(v) <= 180;
+const T = 1e14, DAY = 86400e3;
+const isObj = o => !!o && typeof o === "object" && !Array.isArray(o);
+function safePlayer(o, id) {
+  const u = isObj(o.used) ? o.used : {};
+  const out = { id, name: clean(o.name, 16) || "Player", role: pick(o.role, ["runner", "hunter"], "runner"), status: pick(o.status, ["active", "caught"], "active"),
+    color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#ffd23f", used: {}, dist: num(o.dist, 0, 1e6), lastSeen: num(o.lastSeen, 0, T), g: num(o.g, 0, T),
+    startRole: pick(o.startRole, ["runner", "hunter"], null), caughtAt: typeof o.caughtAt === "number" ? num(o.caughtAt, 0, T) : null, caughtBy: pid(o.caughtBy), infected: !!o.infected };
+  for (const k of ["ghost", "decoy", "radar", "scan"]) if (u[k]) out.used[k] = true;
+  if (typeof o.gps === "number") out.gps = num(o.gps, -2, 1e6, -1);
+  return out;
+}
+function safePing(o) {
+  const out = { g: num(o.g, 0, T), t: num(o.t, 0, T), n: num(o.n, -1, 1e6, -1), why: pick(o.why, ["scheduled", "radar", "zone"], "scheduled") };
+  if (o.ghost) out.ghost = true;
+  else if (!isLat(o.lat) || !isLng(o.lng)) out.nofix = true;
+  else Object.assign(out, { lat: o.lat, lng: o.lng, r: num(o.r, 0, 1000), acc: num(o.acc, 0, 1e6), fa: num(o.fa, 0, 1e6) });
+  return out;
+}
+function safeZone(z) {
+  if (!isObj(z) || !isLat(z.lat) || !isLng(z.lng)) return null;
+  if (!Array.isArray(z.pts)) return z.r > 0 ? { lat: z.lat, lng: z.lng, r: num(z.r, 50, 20000, 500) } : null;
+  const pts = z.pts.slice(0, 40).filter(p => Array.isArray(p) && isLat(p[0]) && isLng(p[1])).map(p => [p[0], p[1]]);
+  return pts.length >= 3 ? { lat: z.lat, lng: z.lng, r: 0, pts } : null;
+}
+function safeCfg(o, host) {
+  const out = { host, state: pick(o.state, ["lobby", "live", "over"], "lobby"), mode: pick(o.mode, ["classic", "infection"], "classic"),
+    ping: num(o.ping, 5000, DAY, 120000), head: num(o.head, 0, DAY, 120000), dur: num(o.dur, 30000, DAY, 1800000), fuzzy: !!o.fuzzy, abil: o.abil !== false,
+    hv: pick(o.hv, ["off", "ping", "live"], "off"), zone: safeZone(o.zone), startAt: num(o.startAt, 0, T), pausedAt: num(o.pausedAt, 0, T) || null, pausedBy: pid(o.pausedBy),
+    pauseTotal: num(o.pauseTotal, 0, T), winner: pick(o.winner, ["runners", "hunters", "admin"], null), endT: typeof o.endT === "number" ? num(o.endT, -T, T) : null, v: num(o.v, 0, T) };
+  if (isObj(o.assign)) {
+    out.assign = {}; out.assignV = num(o.assignV, 0, T);
+    for (const [k, v] of Object.entries(o.assign).slice(0, 200)) if (pid(k)) out.assign[k] = pick(v, ["runner", "hunter"], "runner");
+  }
+  return out;
+}
+function safeEv(o) {
+  const out = { type: pick(o.type, ["tag", "tagNo", "caught", "radar", "scan", "scanR", "pause", "resume"], null), g: num(o.g, 0, T) };
+  if (!out.type) return null;
+  for (const k of ["id", "by", "from", "to", "sid"]) if (pid(o[k])) out[k] = o[k];
+  if (out.type === "scan") { if (!isLat(o.lat) || !isLng(o.lng)) return null; out.lat = o.lat; out.lng = o.lng; }
+  if (out.type === "scanR") out.inr = !!o.inr;
+  return out;
+}
 const human = ms => { const m = Math.round(ms / 60000); if (m < 60) return m + " min"; const h = Math.round(m / 60); if (h < 48) return h + " h"; return Math.round(h / 24) + " days"; };
 
 export default {
@@ -29,6 +79,12 @@ export default {
     if (p === "/api/feedback" && req.method === "POST") {
       const b = await req.json().catch(() => ({}));
       const r = await hubOf(env).feedback(b, req.headers.get("CF-Connecting-IP") || "");
+      return json(r, r.error ? 400 : 200);
+    }
+    m = p.match(/^\/api\/me(\/delete)?$/);
+    if (m && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      const r = m[1] ? await hubOf(env).forgetMe(b) : await hubOf(env).myStats(b);
       return json(r, r.error ? 400 : 200);
     }
     m = p.match(/^\/api\/admin\/([a-zA-Z]+)$/);
@@ -75,8 +131,36 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  // is this player's phone connected and still talking to us?
+  present(id) { const t = Date.now(); return this.open().some(w => { const a = this.att(w); return a.id === id && t - (a.s || a.w) < HOST_GONE_MS; }); }
+
+  // If the host disappears, hand the game to whoever has been here longest, so it never gets stuck.
+  ensureHost(leftNow) {
+    const cfg = this.R.get("cfg"); if (!cfg) return;
+    if (!leftNow && this.present(cfg.host)) { this.hostGone = 0; return; }
+    if (!leftNow) { this.hostGone = this.hostGone || Date.now(); if (Date.now() - this.hostGone < (cfg.state === "lobby" ? 150e3 : 20e3)) return; }
+    const next = [...this.R.keys()].filter(k => k.startsWith("p/")).map(k => k.slice(2)).find(id => id !== cfg.host && this.present(id));
+    if (!next) return;
+    this.hostGone = 0;
+    const o = { ...cfg, host: next, v: (cfg.v || 0) + 1 };
+    this.retain("cfg", o); this.bcast({ t: "m", s: "cfg", o }); this.scheduleSync();
+  }
+
+  // Only the host changes the rules or ends the game. Anyone can call or end a safety pause.
+  nextCfg(prev, o, id) {
+    if (!prev || prev.host === id) return safeCfg(o, id);
+    const v = Math.max(prev.v || 0, num(o.v, 0, T)) + 1, t = Date.now();
+    if (o.host === id && !this.present(prev.host)) return { ...prev, host: id, v };
+    if (prev.state === "live" && o.state === "live" && o.startAt === prev.startAt) {
+      if (o.pausedAt && !prev.pausedAt) return { ...prev, pausedAt: t, pausedBy: id, v };
+      if (!o.pausedAt && prev.pausedAt) return { ...prev, pausedAt: null, pauseTotal: (prev.pauseTotal || 0) + Math.max(0, t - prev.pausedAt), v };
+    }
+    return { ...prev, v }; // not allowed: send the real settings back
+  }
+
   allowed(sub, o, id, clearing) {
-    if (sub === "cfg") return !clearing && o && typeof o === "object" && typeof o.state === "string";
+    if (!clearing && !isObj(o)) return false;
+    if (sub === "cfg") return !clearing && typeof o.state === "string";
     let m = sub.match(/^(p|ping|loc)\/([a-z0-9]{6,24})$/);
     if (m) {
       if (m[2] === id) return true;
@@ -95,22 +179,26 @@ export class Room extends DurableObject {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     const a = this.att(ws), t = Date.now();
     if (t - a.w > 10000) { a.w = t; a.n = 0; }
-    a.n++; ws.serializeAttachment(a);
+    a.n++; a.s = t; ws.serializeAttachment(a);
     if (a.n > 80) return; // flood guard
     if (m.t === "hello") return this.hello(ws, a, m);
     if (!a.id) return;
+    this.ensureHost();
     const sub = String(m.sub || "");
     if (m.t === "pub") {
       if (!this.allowed(sub, m.obj, a.id, false)) return;
       const prevCfg = sub === "cfg" ? this.R.get("cfg") : null;
-      if (m.r) this.retain(sub, m.obj);
-      this.bcast({ t: "m", s: sub, o: m.obj });
-      if (sub === "cfg") this.onCfg(prevCfg, m.obj);
+      const kind = sub.split("/")[0], o = kind === "cfg" ? this.nextCfg(prevCfg, m.obj, a.id) : kind === "p" ? safePlayer(m.obj, a.id) : kind === "ping" ? safePing(m.obj)
+        : kind === "loc" ? (isLat(m.obj.lat) && isLng(m.obj.lng) ? { g: num(m.obj.g, 0, T), t: num(m.obj.t, 0, T), lat: m.obj.lat, lng: m.obj.lng } : null) : safeEv(m.obj);
+      if (!o) return;
+      if (kind === "cfg" || kind === "p" || kind === "ping") this.retain(sub, o); // live positions and events are never stored
+      this.bcast({ t: "m", s: sub, o });
+      if (sub === "cfg") this.onCfg(prevCfg, o);
       if (sub === "cfg" || sub.startsWith("p/")) this.scheduleSync();
     } else if (m.t === "clr") {
       if (!this.allowed(sub, null, a.id, true)) return;
       this.retain(sub, null); this.bcast({ t: "m", s: sub, o: null });
-      if (sub.startsWith("p/")) this.scheduleSync();
+      if (sub.startsWith("p/")) { const c = this.R.get("cfg"); if (c && c.host === a.id && sub === "p/" + a.id) this.ensureHost(true); this.scheduleSync(); }
     }
   }
 
@@ -118,13 +206,14 @@ export class Room extends DurableObject {
     const id = clean(m.id, 24), name = clean(m.name, 16) || "Player";
     if (!/^[a-z0-9]{6,24}$/.test(id)) return this.fatal(ws, "bad", "Bad request.");
     if ((this.meta.kicked || []).includes(id)) return this.fatal(ws, "kicked", "An admin removed you from this game.");
-    const chk = await this.hub().seen({ id, name, country: a.country, code: this.meta.code });
+    const chk = await this.hub().seen({ id, name, country: a.country, code: this.meta.code, key: clean(m.key, 64) });
+    if (chk.badKey) return this.fatal(ws, "auth", "This phone's player profile didn't match, so we made a new one. Try again.");
     if (chk.banned) return this.fatal(ws, "banned", chk.msg);
     const cfg = this.R.get("cfg"), wasHere = this.R.has("p/" + id);
     if (m.create && cfg) return this.fatal(ws, "taken", "That code is taken.");
     if (!m.create && !cfg) return this.fatal(ws, "nogame", "No game found with that code.");
     if (chk.maint && !wasHere) return this.fatal(ws, "maint", chk.maintMsg);
-    a.id = id; a.name = name; ws.serializeAttachment(a);
+    a.id = id; a.name = name; a.s = Date.now(); ws.serializeAttachment(a);
     this.send(ws, { t: "welcome", now: Date.now(), retained: [...this.R.entries()], notice: chk.announce || null, name: chk.name !== name ? chk.name : undefined });
     await this.ctx.storage.deleteAlarm();
     this.scheduleSync();
@@ -223,6 +312,7 @@ export class Hub extends DurableObject {
     S("CREATE TABLE IF NOT EXISTS feedback (fid INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, pid TEXT, name TEXT, text TEXT, page TEXT, done INTEGER DEFAULT 0)");
     S("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");
     S("CREATE TABLE IF NOT EXISTS audit (aid INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, action TEXT, detail TEXT)");
+    if (!this.q("PRAGMA table_info(players)").some(c => c.name === "pkey")) S("ALTER TABLE players ADD COLUMN pkey TEXT"); // secret that proves a phone owns its player id
     this.fails = new Map(); this.fbRate = new Map();
   }
   q(s, ...b) { return this.sql.exec(s, ...b).toArray(); }
@@ -234,10 +324,12 @@ export class Hub extends DurableObject {
   maint() { return this.kvGet("maint", { on: false, msg: "" }); }
 
   /* ---- called by rooms ---- */
-  seen({ id, name, country, code }) {
-    const t = Date.now(), ex = this.one("SELECT forced FROM players WHERE id = ?", id);
+  async seen({ id, name, country, code, key }) {
+    const t = Date.now(), kh = key && key.length >= 16 ? await sha(key) : null, ex = this.one("SELECT forced, pkey FROM players WHERE id = ?", id);
+    if (ex && ex.pkey && ex.pkey !== kh) return { badKey: true };
     if (!ex) this.sql.exec("INSERT INTO players (id, name, first, last, country) VALUES (?, ?, ?, ?, ?)", id, name, t, t, country || "");
     else this.sql.exec("UPDATE players SET last = ?, country = CASE WHEN ? = '' THEN country ELSE ? END, name = CASE WHEN forced = 1 THEN name ELSE ? END WHERE id = ?", t, country || "", country || "", name, id);
+    if (kh) this.sql.exec("UPDATE players SET pkey = ? WHERE id = ? AND pkey IS NULL", kh, id);
     this.sql.exec("INSERT OR IGNORE INTO visits VALUES (?, ?)", dayKey(t), id);
     const p = this.one("SELECT * FROM players WHERE id = ?", id);
     const banned = p.ban_until != null && (p.ban_until === 0 || p.ban_until > t);
@@ -267,6 +359,31 @@ export class Hub extends DurableObject {
   /* ---- public ---- */
   onlineNow() { return this.q("SELECT SUM(connected) AS n FROM rooms WHERE updated > ?", Date.now() - 15 * 60e3)[0].n || 0; }
   status() { const m = this.maint(), a = this.announce(); return { maint: !!m.on, maintMsg: m.msg || "", announce: a ? a.text : null, build: BUILD, online: this.onlineNow(), mapKey: this.kvGet("mapKey", null) }; }
+  async owner(b) { // the player row, only if the phone knows its secret
+    const id = pid(b.id), key = clean(b.key, 64); if (!id || key.length < 16) return null;
+    const p = this.one("SELECT * FROM players WHERE id = ?", id);
+    return p && p.pkey && p.pkey === await sha(key) ? p : null;
+  }
+  async myStats(b) {
+    const p = await this.owner(b); if (!p) return { player: null, games: [] };
+    const games = this.q("SELECT started, mode, winner, dur, nplayers, detail FROM games WHERE detail LIKE ? ORDER BY started DESC LIMIT 8", '%"id":"' + p.id + '"%').map(g => {
+      const x = JSON.parse(g.detail).find(x => x.id === p.id) || {};
+      const won = (g.winner === "runners" && x.startRole === "runner" && x.role === "runner" && x.status === "active") || (g.winner === "hunters" && x.role === "hunter");
+      return { started: g.started, mode: g.mode, players: g.nplayers, role: x.startRole, dist: x.dist || 0, result: g.winner === "runners" || g.winner === "hunters" ? (won ? "won" : "lost") : "unfinished" };
+    });
+    return { player: { name: p.name, since: p.first, games: p.games, wins: p.wins, caught: p.caught, tags: p.tags, dist: p.dist }, games };
+  }
+  async forgetMe(b) {
+    const p = await this.owner(b); if (!p) return { error: "No saved data found for this phone." };
+    if (p.ban_until != null && (p.ban_until === 0 || p.ban_until > Date.now())) return { error: "This player is banned. Send feedback to ask for deletion." };
+    for (const g of this.q("SELECT gid, host, detail FROM games WHERE detail LIKE ?", '%"id":"' + p.id + '"%')) {
+      const d = JSON.parse(g.detail), mine = d.find(x => x.id === p.id), wasHost = mine && g.host === mine.name;
+      for (const x of d) { if (x.id === p.id) { x.id = "deleted"; x.name = "Deleted"; } if (x.caughtBy === p.id) x.caughtBy = "deleted"; }
+      this.sql.exec("UPDATE games SET detail = ?, host = ? WHERE gid = ?", JSON.stringify(d), wasHost ? "Deleted" : g.host, g.gid);
+    }
+    for (const q of ["DELETE FROM players WHERE id = ?", "DELETE FROM visits WHERE id = ?", "DELETE FROM feedback WHERE pid = ?"]) this.sql.exec(q, p.id);
+    return { ok: true };
+  }
   feedback(b, ip) {
     const t = Date.now(), r = (this.fbRate.get(ip) || []).filter(x => t - x < 3600e3);
     if (r.length >= 6) return { error: "Too much feedback from you this hour. Try later." };
@@ -331,10 +448,10 @@ export class Hub extends DurableObject {
         const rows = this.q(`SELECT * FROM players WHERE name LIKE ? ORDER BY ${sort} LIMIT 300`, qs);
         const recent = Object.fromEntries(this.q("SELECT id, COUNT(*) AS n FROM visits WHERE day >= ? GROUP BY id", dayKey(t - 13 * 86400e3)).map(r => [r.id, r.n]));
         const online = new Set(); for (const r of liveRooms()) for (const p of r.players || []) if (p.online) online.add(p.id);
-        return { players: rows.map(p => ({ ...p, days14: recent[p.id] || 0, online: online.has(p.id), banned: p.ban_until != null && (p.ban_until === 0 || p.ban_until > t) })), total: this.one("SELECT COUNT(*) AS n FROM players").n };
+        return { players: rows.map(({ pkey, ...p }) => ({ ...p, days14: recent[p.id] || 0, online: online.has(p.id), banned: p.ban_until != null && (p.ban_until === 0 || p.ban_until > t) })), total: this.one("SELECT COUNT(*) AS n FROM players").n };
       }
       case "player": {
-        const p = this.one("SELECT * FROM players WHERE id = ?", String(b.id)); need(p, "Player not found");
+        const p = this.one("SELECT * FROM players WHERE id = ?", String(b.id)); need(p, "Player not found"); delete p.pkey;
         const days = this.q("SELECT day FROM visits WHERE id = ? ORDER BY day DESC LIMIT 60", p.id).map(r => r.day);
         const games = this.q("SELECT gid, code, started, mode, winner, dur, nplayers, detail FROM games WHERE detail LIKE ? ORDER BY started DESC LIMIT 25", '%"id":"' + p.id + '"%')
           .map(g => { const me = JSON.parse(g.detail).find(x => x.id === p.id) || {}; delete g.detail; return { ...g, me }; });
